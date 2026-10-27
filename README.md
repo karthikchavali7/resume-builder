@@ -133,6 +133,8 @@ API.
 
 ### Friends-only deployment
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/karthikchavali7/resume-builder)
+
 The app needs the Node server for the Gemini key and tailoring API, so GitHub Pages alone
 is not enough. The included `render.yaml` deploys the full app to Render; Render runs the
 same frontend and API from one origin.
