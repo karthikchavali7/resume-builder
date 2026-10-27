@@ -1,0 +1,592 @@
+# Resume Builder — Engineer Edition
+
+A local-first resume builder for software engineers. Import an existing resume, choose a
+template, edit on the left, watch the white A4 preview update live on the right, then export
+a clean PDF. Includes a hybrid ATS checker and one resume agent with two execution paths:
+
+- **Local agent (default)** — deterministic, evidence-bound optimization in the browser.
+  No API key, no server, no upload.
+- **Optional model polish** — if you configure an OpenAI-compatible model in `.env`, the
+  app's small Node backend asks it to tighten the summary and existing bullets. Every
+  model rewrite is fact-checked against your resume before it is applied, and the local
+  agent remains the fallback for every failure.
+
+There is no account or database, and the model API key never reaches the browser.
+
+The app chrome is dark; the resume sheet and exported PDF stay white and print-ready.
+
+## Features
+
+- **Live preview + form editor** — every keystroke updates the A4 sheet instantly.
+- **Five templates** — Modern (two-column sidebar), Classic (serif, ATS-friendly),
+  Minimal, Bold (accent header band), Technical (compact engineering layout).
+- **Accent colors** — six palettes (Indigo, Teal, Emerald, Rose, Amber, Slate) applied
+  consistently across all templates.
+- **Dark app UI** — editor, toolbars, drawers, and dialogs use a dark theme. The resume
+  sheet and PDF output remain white for printing and parsing.
+- **PDF download** — generates a clean, selectable-text A4 PDF directly in the browser
+  (no print dialog), with the current tailored resume and any preserved extra sections.
+- **Autosave** — resume, template, accent, and job description persist in `localStorage`.
+- **Import an existing resume** — upload a PDF, DOCX, TXT, or Markdown file, or paste the
+  text. Parsing runs entirely in the browser. The app detects contact details, summary,
+  roles, projects, skills, education, certifications, and headings outside the built-in
+  set (publications, languages, volunteer work, awards, interests, and similar). Two-column
+  PDFs are read in column order, and right-aligned dates stay attached to their roles.
+  Extra sections are preserved as editable custom sections instead of being dropped. It then
+  shows a review screen with counts, detected content, and warnings. You choose one of the
+  five templates, then either **Import & edit** or **Import & optimize**. Scanned PDFs
+  without a text layer are rejected with a clear message (OCR is not included). The import
+  can be undone from the toast.
+- **Sample resume** — a complete software engineering example to start from.
+- **Section reordering** — move Summary, Experience, Projects, Skills, Education,
+  Certifications, and custom sections up or down. Items within each section can be
+  reordered too.
+- **Repeatable entries** — add, edit, reorder, and delete roles, projects, bullet
+  highlights, skill groups, education, certifications, and custom sections.
+- **ATS resume check** — a local, hybrid weighted audit with a 0–100 score: job keyword
+  coverage, title alignment, evidence placement, metrics, readability, contact details,
+  standard headings, and template safety.
+- **One resume agent** — paste a posting and click **Optimize & tailor**. The local agent
+  aligns the headline when truthful, enriches the summary and skills with evidence that
+  already exists, reorders achievements by relevance, switches unsafe layouts to Technical,
+  and re-scores locally. If a model backend is configured, it also rewrites the summary and
+  existing bullets, subject to fact checks. The result is applied immediately, with PDF
+  download, an ATS re-check, and one-click undo.
+- **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
+  along with any fallback notice. You always know which path produced the result.
+- **ATS-safe layout switch** — the agent switches Modern (two-column) to Technical
+  (single-column) so parsers read sections in order. Safe layouts are left alone.
+- **Zoom controls** for the preview (50%–125%).
+
+## Stack
+
+- React 19 + Vite 6
+- Tailwind CSS 4 (`@tailwindcss/vite`)
+- lucide-react icons
+- Node 20 built-in HTTP server for the optional model proxy
+- No database, no client-side API keys, and no provider settings in the browser
+
+## Requirements
+
+- Node.js **20.12 or newer** (tested with Node 20.12.2)
+- npm 10 or newer
+
+## Getting started
+
+### Local-only mode (no model)
+
+```bash
+npm install
+npm run dev
+```
+
+Open the printed local URL (default http://localhost:5173). The resume agent runs
+deterministically in the browser. No `.env` file, API key, or backend is required.
+
+### Optional model backend
+
+The model connection is server-side. The browser never receives the key.
+
+1. Copy the environment template:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   On Windows PowerShell, use `Copy-Item .env.example .env`.
+
+2. Fill in an OpenAI-compatible endpoint, model, and key. For a local Ollama server you can
+   leave the key empty.
+
+3. Start the API server in one terminal:
+
+   ```bash
+   npm run server
+   ```
+
+4. Start Vite in another terminal:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open http://localhost:5173, click **AI agent**, and check that the drawer says
+   **Model configured**. If it says **Local agent**, the backend is offline or not
+   configured.
+
+The Vite dev server proxies `/api` to `http://127.0.0.1:8787`. The proxy target is
+hardcoded in `vite.config.js`; if you change `PORT` in `.env`, update the proxy target too.
+
+### Production build
+
+```bash
+npm run build
+npm start
+```
+
+Open http://127.0.0.1:8787. The Node server serves the built frontend from `dist/` and the
+`/api` routes from the same origin, so no Vite proxy is involved.
+
+`npm run preview` is only the static Vite preview server. It does not start the model
+backend, so the app falls back to the local agent. Use `npm start` for the built app plus
+API.
+
+### Friends-only deployment
+
+The app needs the Node server for the Gemini key and tailoring API, so GitHub Pages alone
+is not enough. The included `render.yaml` deploys the full app to Render; Render runs the
+same frontend and API from one origin.
+
+1. Push this repository to GitHub.
+2. In Render, choose **New → Blueprint** and select the repository.
+3. Render reads `render.yaml`. In the service environment, set:
+   - `APP_PASSWORD` — a long, unique password for you and your friends.
+   - `LLM_API_KEY` — your Gemini key. This is a secret; never commit it.
+   - Optionally change `APP_USERNAME` from the default `friend`.
+4. Deploy and open the Render URL. The browser asks for the username and password once.
+5. Confirm `https://your-service.onrender.com/healthz` returns `{"ok":true}`.
+
+Basic auth protects the page, API, and assets. `/healthz` is intentionally public for
+Render's health check. With `APP_PASSWORD` set, tailoring requests are also limited per IP
+(20 requests per 10 minutes by default; adjust `RATE_LIMIT_MAX` and
+`RATE_LIMIT_WINDOW_MS`). The limiter is in memory and resets when the service restarts.
+
+The site requires HTTPS; Render provides it. For local use, leave `APP_PASSWORD` empty and
+the server remains on `127.0.0.1:8787` without auth. CORS allows localhost origins for
+development and the exact `APP_ORIGIN` if you set one.
+
+## Model configuration
+
+Copy `.env.example` to `.env`. The backend loads it directly; values already present in the
+shell environment win. The browser never reads this file.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LLM_BASE_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible base URL. The server appends `/chat/completions` unless the URL already ends with it. |
+| `LLM_MODEL` | empty | Required to enable model polish, e.g. `gpt-4o-mini`, `deepseek-chat`, or an Ollama model you have pulled. |
+| `LLM_API_KEY` | empty | Required for remote endpoints. Optional for localhost/Ollama endpoints. Never exposed to the browser. |
+| `LLM_TIMEOUT_MS` | `120000` | Per-request timeout, clamped to 5s–10m. The browser waits at least 30s, and 15s longer than this, before falling back locally. |
+| `LLM_MAX_TOKENS` | `4096` | Response cap, clamped to 512–16384. |
+| `LLM_TEMPERATURE` | `0.2` | Generation temperature, clamped to 0–1.5. |
+| `LLM_JSON_MODE` | `1` | Requests OpenAI-style `response_format: { type: "json_object" }`. The client retries once without it if a provider rejects JSON mode. |
+| `HOST` | `127.0.0.1` | Bind address. Keep the default unless you intentionally expose the server. Render sets this to `0.0.0.0`. |
+| `PORT` | `8787` | API port. Also update the Vite proxy if you change it. Render supplies this automatically. |
+| `APP_ORIGIN` | empty | Exact production browser origin allowed by CORS, e.g. `https://resume.example.com` (no trailing slash needed). Same-origin Render deployments do not need it. |
+| `APP_USERNAME` | `friend` | Username for the friends-only Basic auth prompt. |
+| `APP_PASSWORD` | empty | Enables Basic auth when set. Use a long, unique password for any shared deployment. |
+| `RATE_LIMIT_MAX` | `20` | Tailoring requests allowed per IP per window when auth is enabled. |
+| `RATE_LIMIT_WINDOW_MS` | `600000` | Rate-limit window in milliseconds. |
+
+Examples:
+
+```dotenv
+# OpenAI
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL=gpt-4o-mini
+LLM_API_KEY=sk-...
+
+# DeepSeek
+LLM_BASE_URL=https://api.deepseek.com/v1
+LLM_MODEL=deepseek-chat
+LLM_API_KEY=...
+
+# Groq
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=llama-3.3-70b-versatile
+LLM_API_KEY=...
+
+# OpenRouter
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=openai/gpt-4o-mini
+LLM_API_KEY=...
+
+# Google AI Studio / Gemini (OpenAI-compatible endpoint)
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL=gemini-flash-lite-latest
+LLM_API_KEY=...
+
+# Ollama (local, no key). Use a model you have pulled.
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_MODEL=qwen2.5:3b
+LLM_JSON_MODE=0
+LLM_TIMEOUT_MS=180000
+```
+
+`qwen2.5:3b` is a good low-memory/friends-only choice (~1.9 GB download, 32K
+context). For a machine with more RAM/VRAM, pull `qwen2.5:7b` instead and set
+`LLM_MODEL=qwen2.5:7b`.
+
+Any endpoint that implements `POST /chat/completions` with an OpenAI-style request and
+response should work. Azure OpenAI's `api-key` header is not built in; use an
+OpenAI-compatible gateway if you need it.
+
+Gemini model IDs change over time, and a Flash model can return HTTP 503 during high demand.
+If the example returns a model-not-found or 503 error, list the models available to your key
+and switch `LLM_MODEL` to another model you can access:
+
+```bash
+curl https://generativelanguage.googleapis.com/v1beta/openai/models \
+  -H "Authorization: Bearer $GEMINI_API_KEY"
+```
+
+Use the exact model ID in `LLM_MODEL`. Keep the key in `.env`/the shell environment; never put
+it in a `VITE_` variable or any browser-side file.
+
+The server retries once on `429`, `500`, `502`, `503`, or `504`. It does not retry a timeout,
+so an unavailable provider fails over to the local agent promptly. Model errors are
+sanitized, and the configured key is redacted if a provider echoes it.
+
+## The resume agent
+
+### Using it
+
+1. Click **AI agent** in the top bar.
+2. Paste the full job description — title, required qualifications, preferred skills, and
+   responsibilities.
+3. Click **Optimize & tailor**.
+4. Review the before/after score, the source badge, the changes, warnings, and remaining
+   gaps.
+5. Click **Download PDF** to generate and download the tailored resume file.
+6. Use **Undo** in the result card or toast to restore the resume and template from
+   immediately before the run.
+
+The drawer checks `GET /api/health` when it opens. If the backend is offline or has no model
+configured, it runs the local agent directly in the browser and never sends the resume to
+the server.
+
+### What the local agent changes
+
+- **Headline** — adopts the posting's exact title only when it does not overstate seniority
+  or switch your specialization. Otherwise it keeps your title and explains why.
+- **Summary** — adds only supported terms, and only where a summary mention actually
+  improves ATS placement. It does not repeat keywords already strong in quantified
+  experience, and it never invents a claim.
+- **Experience and projects** — ranks bullets by relevance and moves the strongest matching
+  evidence first. Project tech-stack lines and role titles count as evidence.
+- **Skills** — adds a term only when it is both required by the posting and already
+  supported somewhere in your real resume (including aliases such as `K8s → Kubernetes` or
+  `contract testing → integration testing`). Existing groups and items are preserved.
+- **Layout** — if the current template is not ATS-safe, it switches to **Technical**
+  (single-column). Safe template choices are left alone.
+
+This local pass always runs first, including when a model is configured.
+
+### What the model may rewrite
+
+When a model backend is configured, the model is allowed to improve only:
+
+- the **summary**, and
+- **existing achievement bullets** in experience and projects.
+
+It cannot add, remove, merge, split, or reorder bullets. It cannot change the headline,
+skills, employers, roles, dates, education, certifications, contact details, or structure.
+It sees the deterministic baseline, the target posting, supported keywords, and the list of
+unsupported gap terms as context. The local analysis uses the full posting you provide; the
+model prompt contains the first 16,000 characters and marks the rest truncated.
+
+The result is applied only if it survives the fact checks below.
+
+### Fact checks
+
+Every model rewrite is checked on the server before it can be applied:
+
+- **Schema** — the response must be a JSON object with the expected fields. Markdown fences
+  and a short preamble are tolerated; invalid JSON causes a local fallback.
+- **Bindings** — each bullet rewrite must target an existing baseline item and match the
+  existing bullet text. Unknown IDs, wrong indexes, and made-up bullet text are rejected.
+- **New numbers** — a summary may use only numbers that appear somewhere in the original
+  resume. A bullet rewrite may use only numbers already in that exact bullet. New metrics
+  are rejected.
+- **Preserved numbers** — a bullet rewrite must keep the numbers from its original bullet;
+  the model cannot silently drop a metric.
+- **Tools and technologies** — a rewrite may not introduce a term from the software
+  taxonomy or a supplemental tool list unless the original resume already contains it.
+- **Names and organizations** — unrecognized capitalized names, schools, employers, and
+  acronyms are rejected unless the original resume contains them. This catches additions
+  such as “at Google” when Google is not in the resume, while allowing supported aliases
+  such as GCP → Google Cloud.
+- **Credentials** — degree and certification wording must be backed by the original
+  education/certifications or original text. A résumé with a B.S. cannot gain a master’s or
+  MBA, and a résumé with no certifications cannot add “AWS certified.” The check is
+  conservative: it blocks unsupported credential words, but specific certification names
+  are still covered by the name, acronym, tool, and gap checks.
+- **Gap terms** — any unsupported requirement from the posting is forbidden vocabulary. The
+  model cannot claim a skill that the local evidence map marked as a gap.
+- **Placeholders** — bracketed placeholders, `TODO`, `TBD`, and `N/A` are rejected.
+- **Summary evidence** — a changed summary must include at least one exact supporting phrase
+  copied from the original resume.
+- **Length and format** — the summary must be 16–120 words; bullets 5–40 words. Empty,
+  overlong, or malformed rewrites are rejected.
+- **ATS guard** — after applying the accepted rewrites, the local ATS score may not drop
+  below the local baseline, and the count of supported matched keywords may not decrease.
+  If either guard fails, the entire model result is rejected and the local baseline is used.
+
+Rejected rewrites are skipped individually; valid rewrites from the same response may still
+be applied. If no valid model change remains, the result is the local baseline with a
+fallback notice. The result card reports the source and, when relevant, how many model
+changes were rejected.
+
+The fact layer is deliberately conservative. It cannot prove every possible semantic
+nuance of a sentence, so review the result before exporting. It is designed to prevent the
+most damaging failure: invented employers, dates, tools, metrics, certifications, or gap
+claims.
+
+### Why the local agent remains the fallback
+
+The model is an optional wording layer, not a dependency. On a missing backend, missing
+configuration, timeout, network error, authentication error, provider outage, empty
+response, invalid JSON, schema mismatch, rejected rewrite, or ATS regression, the local
+result is returned. The app remains usable with no model at all.
+
+## API
+
+The backend is intentionally small and has no database.
+
+### `GET /api/health`
+
+Reports whether a model is configured. It never returns the API key.
+
+```json
+{
+  "ok": true,
+  "configured": true,
+  "provider": "openai-compatible",
+  "model": "gpt-4o-mini",
+  "baseUrlHost": "api.openai.com",
+  "localEndpoint": false,
+  "jsonMode": true,
+  "timeoutMs": 120000,
+  "reason": null,
+  "features": {
+    "localFallback": true,
+    "factCheckedRewrites": true,
+    "structuredContactFieldsOmitted": true,
+    "freeTextContactDetailsScrubbed": false
+  }
+}
+```
+
+When no model is configured, `configured` is `false`, `reason` explains what is missing,
+and the app stays on the local path.
+
+### `POST /api/tailor`
+
+```json
+{
+  "resume": { "...": "resume object" },
+  "jobDescription": "full posting text",
+  "templateId": "modern"
+}
+```
+
+The response is the full local optimizer result plus:
+
+- `source`: `"local"` or `"llm"`
+- `model`: model name when the model path was used, otherwise `null`
+- `fallbackReason`: a safe explanation when model use was attempted and failed
+- `warnings`: fact-check warnings
+- `llm`: attempt metadata such as `rewritesApplied` and `rewritesRejected`
+
+Model failures still return HTTP 200 with `source: "local"`, because the job was completed
+locally. Invalid request bodies return 4xx. The API has no authentication or rate limiting;
+keep it on localhost or protect it at the reverse proxy.
+
+## How the ATS score works
+
+Open **ATS check** in the top bar. Analysis runs locally and updates as you edit. The ATS
+check itself never sends anything. Paste a job description (shared with the resume agent) to
+activate the job-specific groups. If you then run the agent with a model backend configured,
+the browser sends the full resume and posting to your server, and the server sends the model
+a copy with structured contact fields omitted.
+
+The score is a weighted sum of eight groups:
+
+| Group | Max | What it checks |
+| --- | ---: | --- |
+| Job keyword match | 30 | Weighted coverage of the posting's requirements |
+| Experience & impact | 27 | Bullet volume, metrics, action verbs, specificity, duplicates |
+| ATS compatibility | 10 | Single-column layout, selectable text, standard headings, dates |
+| Contact & links | 8 | Name, email, phone, location, professional links |
+| Professional summary | 8 | Presence, length, targeted positioning |
+| Skills | 8 | 8–16 relevant skills, grouped and labeled |
+| Target title alignment | 5 | Headline and most recent role vs. the target title |
+| Education | 4 | Degree, school, and completeness |
+
+When a job description is absent, job keywords and title alignment are marked optional and
+the score is re-normalized over the remaining groups. The same normalization applies when a
+posting contains no detectable title.
+
+### Keyword matching is hybrid, not just literal
+
+- A curated software-engineering taxonomy (~90 skills across languages, frameworks, cloud,
+  data, testing, architecture, security, AI/ML, practices, and leadership) maps common
+  variants: `K8s → Kubernetes`, `postgres → PostgreSQL`, `rest endpoints → REST APIs`,
+  `contract testing → integration testing`, `at scale → scalability`, and more.
+- Requirements are extracted per job-description section: required qualifications carry
+  more weight than responsibilities, and preferred items less. Frequency and must-have
+  language also influence weight.
+- Matching is boundary-aware and case-insensitive for normal terms, with a special
+  case-sensitive rule for the language **Go** so it does not collide with the verb.
+- Generic words (team, experience, build, responsibilities) are filtered out, so chips
+  reflect skills and domain terms rather than filler.
+
+### Placement matters
+
+A keyword found in a real achievement bullet is worth far more than the same word in a
+skills list. The scorer uses a placement hierarchy:
+
+1. Experience bullet with a metric
+2. Experience bullet
+3. Project bullet
+4. Summary
+5. Headline
+6. Skills list
+7. Education/certifications
+
+Cross-section corroboration adds a small bonus. A matching skills list alone will not reach a
+high keyword score. Role titles and project tech-stack lines are scanned as experience and
+project evidence, not just bullets. The report also shows how many matched keywords are
+backed by work history, so skills-only stuffing is visible.
+
+### Honest gaps
+
+Keywords are marked **supported** when evidence exists anywhere in the resume, and **gap**
+when it does not. The agent result lists every unsupported requirement: high-priority gaps
+are rose, and lower-priority gaps are amber. The ATS report uses the same distinction. The
+agent is designed never to claim a gap. Scoring is heuristic guidance — ATS vendors differ,
+and no checker can guarantee parsing or ranking. Always inspect the exported PDF.
+
+## Data & privacy
+
+- **Local storage.** Resume content, template, accent, and job description are stored under
+  the `resume-builder:v1` key in `localStorage`. Clearing site data removes everything; the
+  **Clear** button resets resume content only.
+- **Import and ATS check.** Uploaded files are read locally with `pdfjs-dist` (PDF) and
+  `mammoth` (DOCX); the file never leaves the device. Import, ATS analysis, and the local
+  agent run in the browser.
+- **If a model is configured.** The browser sends the full resume and posting to the app's
+  server. The server then sends the configured provider a copy with the **structured contact
+  fields omitted**: name, email, phone, location, and personal links. It still includes
+  companies, roles, dates, bullets, skills, education, certifications, and the job
+  description as context. Free-text contact details typed into the summary or a bullet are
+  **not** automatically scrubbed, so remove them from body text if that matters. The
+  provider's retention and training policies apply to that request.
+- **No database.** The server does not store the resume or posting. It logs only high-level
+  request metadata such as source, model name, rewrite counts, and timing.
+- **Key handling.** `LLM_API_KEY` is read by the server from `.env` and is never included in
+  `/api/health`, the browser bundle, or error messages. `.env` is gitignored. Never rename
+  the key with a `VITE_` prefix, because Vite exposes `VITE_*` variables to the browser.
+- **Friends-only access.** A deployed instance should set `APP_PASSWORD`; the server then
+  requires HTTP Basic auth over HTTPS. Credentials are checked in constant time and are not
+  logged. The tailoring endpoint is also rate limited per IP. Keep `APP_PASSWORD` and
+  `LLM_API_KEY` in the host's secret settings, not in the repository.
+- **No tailoring training on scraped resumes.** The resume agent is prompt-based and is not
+  trained on public or scraped resumes. A configured model receives the current request as
+  runtime context, not as training data controlled by this app. The separate `training/`
+  folder contains an experimental role classifier trained on ResumeAtlas; it is
+  classification-only, is not used by the app, and cannot generate or rewrite resume text.
+
+## What this app deliberately does not do
+
+- **No tailoring model trained on public or scraped resume datasets.** Hundreds of resumes
+  copied from the web raise copyright, consent, and privacy problems, and “ATS ≥ 90” scores
+  are vendor-specific and often not reproducible. The experimental `training/` role
+  classifier is classification-only and is not part of the resume agent.
+- **No client-side API keys.** Provider settings live in `.env` on the server. The browser
+  has no API-key field and never receives the key.
+- **No invented experience.** Unsupported requirements remain gaps. That includes Java:
+  unless your own resume contains real Java evidence, the app will show Java as a gap.
+- **No guarantee that a model is correct.** Model output is constrained and fact-checked,
+  but review it. The local agent is the fallback.
+- **No shortlisting guarantee.** ATS matching here is a heuristic. A high score is one
+  input; qualifications, competition, and recruiter judgment decide the rest.
+
+## Troubleshooting
+
+- **The drawer says “Local agent”** — the API server is not running, or `LLM_MODEL` is not
+  set. Start `npm run server` and confirm `http://127.0.0.1:8787/api/health` reports
+  `configured: true`. Restart the server after editing `.env`.
+- **The drawer says the backend is reachable but not configured** — the server is running,
+  but `LLM_MODEL` is empty or a remote endpoint is missing `LLM_API_KEY`.
+- **401/403 from the provider** — check the key, model name, and account access. The server
+  returns a safe error and applies the local result; it does not expose the key.
+- **Provider rejects JSON mode** — set `LLM_JSON_MODE=0`, or rely on the automatic one-time
+  retry without `response_format`.
+- **Timeouts** — increase `LLM_TIMEOUT_MS`. The browser waits at least 30 seconds, or 15
+  seconds longer than the server timeout, before falling back locally. The server does not
+  retry a timeout.
+- **Port conflict** — change `PORT` in `.env` and update the Vite proxy target in
+  `vite.config.js` to match.
+- **Ollama** — run `ollama serve`, pull the model you name in `LLM_MODEL`, and use the
+  OpenAI-compatible base URL ending in `/v1`.
+- **“No valid model changes”** — the model's proposed summary or bullets failed the fact
+  checks. The local result was kept. This is expected for an overreaching response; inspect
+  the warnings and try a different model or prompt-compatible endpoint.
+- **The app works but the model never runs** — make sure you are using `npm run dev` with
+  `npm run server` running, or the production `npm start` after `npm run build`.
+
+## Project structure
+
+```
+server/
+  index.js                     HTTP server, /api/health, /api/tailor, static dist hosting
+  config.js                    .env-backed model/server configuration
+  env.js                       Minimal dependency-free .env loader
+  llm.js                       OpenAI-compatible chat client, retry and timeout handling
+  prompt.js                    Contact-free prompt, schema, supported/gap context
+  validate.js                  Fact checks for model rewrites
+  tailor.js                    Local-first orchestration and model fallback
+  json.js                      Tolerant model JSON parser
+
+src/
+  App.jsx                      App shell, state, autosave, apply/undo, dark shell
+  components/
+    TopBar.jsx                 Branding, template switcher, accent, agent entry point
+    AccentPicker.jsx           Accent color popover
+    Drawer.jsx                 Accessible right-side drawer shell
+    ui.jsx                     Dark inputs, buttons, section/item cards
+    editor/                    Resume forms and bullet editor
+    preview/                   A4 sheet, templates, zoom toolbar, shared helpers
+    tools/
+      ImportDrawer.jsx         Upload/paste, parsed review, template chooser, import actions
+      AtsDrawer.jsx            ATS report UI, keyword chips, agent CTA
+      OptimizeDrawer.jsx       Agent UI, backend status, source badges, undo, PDF
+  data/resume.js               Sample data, blank data, section metadata
+  lib/
+    accents.js                 Accent palette
+    api.js                     Frontend health/model request wrapper with abort support
+    ats.js                     Weighted ATS scorer and report builders
+    exportPdf.js               Direct, selectable-text A4 PDF generation with jsPDF
+    importResume.js            Local PDF/DOCX/TXT/MD extraction and conservative parser
+    jd.js                      Keyword taxonomy, JD extraction, evidence mapping
+    optimize.js                Local agent engine: parse, evidence-map, rewrite, re-score
+    tailor.js                  Deterministic skill validation and merge
+    storage.js                 localStorage load/save + normalization
+    templates.js               Template registry + ATS-safe flags
+    utils.js                   IDs, date ranges, reordering
+  index.css                    Tailwind, dark UI, A4 sheet, print, animations
+
+training/                      Experimental ResumeAtlas role classifier (not used by the app)
+```
+
+## Adding a template
+
+1. Create a component in `src/components/preview/templates/` that accepts `{ resume }`.
+   Use the `accent-text`, `accent-dark-text`, `accent-light-text`, `accent-bg`,
+   `accent-soft-bg`, and `accent-border` helper classes for theming.
+2. Register it in `src/components/preview/ResumePreview.jsx`.
+3. Add it to `TEMPLATES` in `src/lib/templates.js` with a `safe` flag. Set `safe: false`
+   for multi-column or heavily graphical layouts; the ATS checker, resume agent, and import
+   chooser use this flag to recommend a single-column export when needed.
+
+## Notes
+
+- The app is desktop-first; on small screens the editor and preview stack vertically, and
+  the template tabs scroll horizontally.
+- Import accepts PDF, DOCX, TXT, and Markdown up to 10 MB. Scanned PDFs without selectable
+  text need OCR and are not supported; export a DOCX or paste the text instead.
+- Long resumes flow onto additional A4 pages in the preview and in the downloaded PDF.
+  The Modern sidebar is designed around a one-page resume.
+- Use **Sample** to restore the demo resume and **Clear** to start from a blank page.
+- The optional model backend is an OpenAI-compatible HTTP client, not a provider SDK. Any
+  compatible gateway should work; provider-specific auth headers may need a gateway.

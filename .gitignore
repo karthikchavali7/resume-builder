@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+data/
+files/
+training/artifacts/
+__pycache__/
+*.pyc
+.tmp-*
