@@ -6,8 +6,8 @@ dist-ssr
 !.env.example
 *.local
 .DS_Store
-data/
-files/
+/data/
+/files/
 training/artifacts/
 __pycache__/
 *.pyc
