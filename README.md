@@ -7,9 +7,9 @@ a clean PDF. Includes a hybrid ATS checker and one resume agent with two executi
 - **Local agent (default)** — deterministic, evidence-bound optimization in the browser.
   No API key, no server, no upload.
 - **Optional model polish** — if you configure an OpenAI-compatible model in `.env`, the
-  app's small Node backend asks it to tighten only the summary. Every model rewrite is
-  fact-checked against your resume before it is applied, and the local agent remains the
-  fallback for every failure.
+  app's small Node backend asks it to tighten only the summary. The local agent remains the
+  fallback for every failure; the model summary is not independently verified, so review it
+  before exporting.
 
 There is no account or database, and the model API key never reaches the browser.
 
@@ -50,8 +50,8 @@ The app chrome is dark; the resume sheet and exported PDF stay white and print-r
   two sections: it rewrites the summary for the target role and adds or reorders skills
   using evidence that already exists in the resume. Experience, experience bullets,
   projects, education, certifications, contact details, headline, and the selected template
-  stay unchanged. If a model backend is configured, it may polish the summary only,
-  subject to fact checks. The result is applied immediately, with PDF download, an ATS
+  stay unchanged. If a model backend is configured, it may polish the summary only; review
+  the result before exporting. The result is applied immediately, with PDF download, an ATS
   re-check, and one-click undo.
 - **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
   along with any fallback notice. You always know which path produced the result.
@@ -282,54 +282,26 @@ baseline, the target posting, supported keywords, and the list of unsupported ga
 context. The local analysis uses the full posting you provide; the model prompt contains the
 first 16,000 characters and marks the rest truncated.
 
-The result is applied only if it survives the fact checks below.
+The summary is applied directly. There is no independent fact validation of model-written
+text, so review the result before exporting.
 
-### Fact checks
+### Model scope
 
-Every model rewrite is checked on the server before it can be applied:
+Only the summary is model-edited. The local agent's summary and skills are applied first;
+the model response replaces the summary when it returns one. Experience, bullets, projects,
+skills, education, certifications, contact details, headline, and template are never taken
+from the model. Any experience or project bullet rewrite in the model response is ignored.
 
-- **Schema** — the response must be a JSON object with the expected fields. Markdown fences
-  and a short preamble are tolerated; invalid JSON causes a local fallback.
-- **Scope** — only the summary is accepted. Any experience or project bullet rewrite in the
-  model response is ignored and never applied.
-- **New numbers** — a summary may use only numbers that appear somewhere in the original
-  resume. New metrics are rejected.
-- **Tools and technologies** — the summary may not introduce a term from the software
-  taxonomy or a supplemental tool list unless the original resume already contains it.
-- **Names and organizations** — unrecognized capitalized names, schools, employers, and
-  acronyms are rejected unless the original resume contains them. This catches additions
-  such as “at Google” when Google is not in the resume, while allowing supported aliases
-  such as GCP → Google Cloud.
-- **Credentials** — degree and certification wording must be backed by the original
-  education/certifications or original text. A résumé with a B.S. cannot gain a master’s or
-  MBA, and a résumé with no certifications cannot add “AWS certified.” The check is
-  conservative: it blocks unsupported credential words, but specific certification names
-  are still covered by the name, acronym, tool, and gap checks.
-- **Gap terms** — any unsupported requirement from the posting is forbidden vocabulary. The
-  model cannot claim a skill that the local evidence map marked as a gap.
-- **Placeholders** — bracketed placeholders, `TODO`, `TBD`, and `N/A` are rejected.
-- **Summary evidence** — a changed summary must include at least one exact supporting phrase
-  copied from the original resume.
-- **Length and format** — the summary must be 16–120 words. Empty, overlong, or malformed
-  rewrites are rejected.
-- **ATS guard** — after applying the accepted summary, the local ATS score may not drop
-  below the local baseline, and the count of supported matched keywords may not decrease.
-  If either guard fails, the entire model result is rejected and the local baseline is used.
-
-If no valid summary change remains, the result is the local baseline with a fallback notice.
-The result card reports the source and, when relevant, how many model changes were rejected.
-
-The fact layer is deliberately conservative. It cannot prove every possible semantic
-nuance of a sentence, so review the result before exporting. It is designed to prevent the
-most damaging failure: invented employers, dates, tools, metrics, certifications, or gap
-claims.
+The ATS guard still applies: the model summary is rejected if the supported match count
+decreases or the projected score drops below the local baseline. If no summary change
+remains, the local result is used with a fallback notice.
 
 ### Why the local agent remains the fallback
 
 The model is an optional wording layer, not a dependency. On a missing backend, missing
 configuration, timeout, network error, authentication error, provider outage, empty
-response, invalid JSON, schema mismatch, rejected rewrite, or ATS regression, the local
-result is returned. The app remains usable with no model at all.
+response, invalid JSON, or ATS regression, the local result is returned. The app remains
+usable with no model at all.
 
 ## API
 
@@ -352,7 +324,7 @@ Reports whether a model is configured. It never returns the API key.
   "reason": null,
   "features": {
     "localFallback": true,
-    "factCheckedRewrites": true,
+    "factCheckedRewrites": false,
     "structuredContactFieldsOmitted": true,
     "freeTextContactDetailsScrubbed": false
   }
@@ -377,8 +349,8 @@ The response is the full local optimizer result plus:
 - `source`: `"local"` or `"llm"`
 - `model`: model name when the model path was used, otherwise `null`
 - `fallbackReason`: a safe explanation when model use was attempted and failed
-- `warnings`: fact-check warnings
-- `llm`: attempt metadata such as `rewritesApplied` and `rewritesRejected`
+- `warnings`: scope or ignored-change warnings
+- `llm`: attempt metadata such as whether the model summary was applied
 
 Model failures still return HTTP 200 with `source: "local"`, because the job was completed
 locally. Invalid request bodies return 4xx. The API has no authentication or rate limiting;
@@ -489,10 +461,11 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
   classifier is classification-only and is not part of the resume agent.
 - **No client-side API keys.** Provider settings live in `.env` on the server. The browser
   has no API-key field and never receives the key.
-- **No invented experience.** Unsupported requirements remain gaps. That includes Java:
-  unless your own resume contains real Java evidence, the app will show Java as a gap.
-- **No guarantee that a model is correct.** Model output is constrained and fact-checked,
-  but review it. The local agent is the fallback.
+- **The local agent does not invent experience.** Unsupported requirements remain gaps. That
+  includes Java: unless your own resume contains real Java evidence, the local agent will
+  show Java as a gap.
+- **No guarantee that a model is correct.** Model output is prompt-constrained but not
+  independently verified, so review it. The local agent is the fallback.
 - **No shortlisting guarantee.** ATS matching here is a heuristic. A high score is one
   input; qualifications, competition, and recruiter judgment decide the rest.
 
@@ -514,9 +487,9 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
   `vite.config.js` to match.
 - **Ollama** — run `ollama serve`, pull the model you name in `LLM_MODEL`, and use the
   OpenAI-compatible base URL ending in `/v1`.
-- **“No valid model changes”** — the model's proposed summary failed the fact checks. The
-  local result was kept. This is expected for an overreaching response; inspect the warnings
-  and try a different model or prompt-compatible endpoint.
+- **“No valid model changes”** — the model returned no usable summary change, or the ATS
+  guard kept the local result. The local result was kept; inspect the warnings and try a
+  different model or prompt-compatible endpoint.
 - **The app works but the model never runs** — make sure you are using `npm run dev` with
   `npm run server` running, or the production `npm start` after `npm run build`.
 
@@ -529,7 +502,7 @@ server/
   env.js                       Minimal dependency-free .env loader
   llm.js                       OpenAI-compatible chat client, retry and timeout handling
   prompt.js                    Contact-free prompt, schema, supported/gap context
-  validate.js                  Fact checks for model summary rewrites
+  validate.js                  Applies the model summary and ignores out-of-scope changes
   tailor.js                    Local-first orchestration and model fallback
   json.js                      Tolerant model JSON parser
 

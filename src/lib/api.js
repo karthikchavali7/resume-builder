@@ -86,8 +86,8 @@ export async function checkAgentBackend({ signal, timeoutMs = HEALTH_TIMEOUT_MS 
 
 /**
  * Sends the resume and job description to the server-side proxy. The server
- * runs the local agent first, optionally calls the configured model, validates
- * every rewrite, and always returns a usable result or an HTTP error.
+ * runs the local agent first, optionally calls the configured model, applies
+ * only the summary, and always returns a usable result or an HTTP error.
  */
 export async function requestModelTailoring({
   resume,

@@ -159,7 +159,7 @@ function healthPayload(config) {
     reason: config.llm.reason,
     features: {
       localFallback: true,
-      factCheckedRewrites: true,
+      factCheckedRewrites: false,
       structuredContactFieldsOmitted: true,
       freeTextContactDetailsScrubbed: false,
       authRequired: config.auth.enabled,
@@ -196,9 +196,9 @@ async function handleTailor(req, res, config, cors) {
     sendJson(req, res, 200, result, cors)
     console.log(
       `[api] tailor source=${result.source} model=${result.model ?? '-'} ` +
-        `applied=${result.llm?.rewritesApplied ?? 0} rejected=${
-          result.llm?.rewritesRejected ?? 0
-        } ms=${Date.now() - startedAt}`,
+        `summary=${result.llm?.summaryChanged ? 'model' : 'local'} ms=${
+          Date.now() - startedAt
+        }`,
     )
   } catch (error) {
     if (error?.name === 'AbortError' || res.destroyed) return

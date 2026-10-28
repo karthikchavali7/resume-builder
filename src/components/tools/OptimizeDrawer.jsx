@@ -328,12 +328,6 @@ export default function OptimizeDrawer({
 
       if (remote.source === 'local' && remote.fallbackReason) {
         setNotice(remote.fallbackReason)
-      } else if (remote.llm?.rewritesRejected > 0) {
-        setNotice(
-          `${remote.llm.rewritesRejected} model change${
-            remote.llm.rewritesRejected === 1 ? '' : 's'
-          } failed the resume fact checks, so the local wording was kept where needed.`,
-        )
       }
     } catch (cause) {
       if (requestRef.current !== requestId) return
@@ -387,7 +381,7 @@ export default function OptimizeDrawer({
     ? 'Your full resume and this posting are sent to the app server. The server sends the model a copy with structured contact fields omitted; the API key stays server-side.'
     : 'More detail gives a better match. Nothing is sent anywhere; matching runs in this browser.'
   const honestyNote = modelConnected
-    ? 'Applies immediately and is undoable. Only the summary is model-polished and fact-checked. Skills use terms already in your resume. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
+    ? 'Applies immediately and is undoable. Only the summary is model-polished. Skills use terms already in your resume. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
     : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, bullets, projects, certifications, headline, and template stay unchanged.'
 
   return (
@@ -451,7 +445,7 @@ export default function OptimizeDrawer({
               {backendChecking
                 ? 'The local agent works even if the server is offline.'
                 : modelConnected
-                  ? `The summary is polished by ${modelName} and fact-checked before applying. Structured contact fields are omitted from the prompt.`
+                  ? `The summary is polished by ${modelName}. Structured contact fields are omitted from the prompt.`
                   : backendReachableUnconfigured
                     ? backend.reason ||
                       'The server is running but no model is configured. Add LLM_MODEL and, for remote providers, LLM_API_KEY to .env.'

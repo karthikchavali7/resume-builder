@@ -108,3 +108,25 @@ test('model plan ignores bullet rewrites and preserves every non-summary section
   assert.equal(applied.ignoredRewrites, 2)
   assert.equal(applied.summaryChanged, false)
 })
+
+test('model summary is applied without independent fact validation', () => {
+  const original = sampleResume()
+  const baseline = optimizeResumeForJob({
+    resume: original,
+    jobDescription: JOB_DESCRIPTION,
+    templateId: 'modern',
+  })
+  const unverifiedSummary =
+    'Principal platform leader who invented 999% growth at Google and holds a PhD that is not in the resume.'
+  const applied = applyModelPlan({
+    baseline,
+    originalResume: original,
+    candidate: { summary: unverifiedSummary },
+  })
+
+  assert.equal(applied.summaryChanged, true)
+  assert.equal(applied.resume.summary, unverifiedSummary)
+  assert.deepEqual(applied.resume.experience, original.experience)
+  assert.deepEqual(applied.resume.projects, original.projects)
+  assert.deepEqual(applied.resume.certifications, original.certifications)
+})
