@@ -148,10 +148,12 @@ same frontend and API from one origin.
 4. Deploy and open the Render URL. The browser asks for the username and password once.
 5. Confirm `https://your-service.onrender.com/healthz` returns `{"ok":true}`.
 
-Basic auth protects the page, API, and assets. `/healthz` is intentionally public for
-Render's health check. With `APP_PASSWORD` set, tailoring requests are also limited per IP
-(20 requests per 10 minutes by default; adjust `RATE_LIMIT_MAX` and
-`RATE_LIMIT_WINDOW_MS`). The limiter is in memory and resets when the service restarts.
+Basic auth protects the page, API, and assets when `APP_PASSWORD` is set. `/healthz` is
+intentionally public for Render's health check. For a no-password deployment, remove
+`APP_PASSWORD` but keep `RATE_LIMIT_ENABLED=1`; the app will open directly, so anyone with
+the link can use it. Tailoring requests are limited per IP (20 requests per 10 minutes by
+default; adjust `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_MS`). The limiter is in memory and
+resets when the service restarts.
 
 The site requires HTTPS; Render provides it. For local use, leave `APP_PASSWORD` empty and
 the server remains on `127.0.0.1:8787` without auth. CORS allows localhost origins for
@@ -176,7 +178,8 @@ shell environment win. The browser never reads this file.
 | `APP_ORIGIN` | empty | Exact production browser origin allowed by CORS, e.g. `https://resume.example.com` (no trailing slash needed). Same-origin Render deployments do not need it. |
 | `APP_USERNAME` | `friend` | Username for the friends-only Basic auth prompt. |
 | `APP_PASSWORD` | empty | Enables Basic auth when set. Use a long, unique password for any shared deployment. |
-| `RATE_LIMIT_MAX` | `20` | Tailoring requests allowed per IP per window when auth is enabled. |
+| `RATE_LIMIT_ENABLED` | auth-based | Set to `1` to rate limit tailoring even when Basic auth is disabled. |
+| `RATE_LIMIT_MAX` | `20` | Tailoring requests allowed per IP per window when rate limiting is enabled. |
 | `RATE_LIMIT_WINDOW_MS` | `600000` | Rate-limit window in milliseconds. |
 
 Examples:
@@ -478,10 +481,11 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
 - **Key handling.** `LLM_API_KEY` is read by the server from `.env` and is never included in
   `/api/health`, the browser bundle, or error messages. `.env` is gitignored. Never rename
   the key with a `VITE_` prefix, because Vite exposes `VITE_*` variables to the browser.
-- **Friends-only access.** A deployed instance should set `APP_PASSWORD`; the server then
-  requires HTTP Basic auth over HTTPS. Credentials are checked in constant time and are not
-  logged. The tailoring endpoint is also rate limited per IP. Keep `APP_PASSWORD` and
-  `LLM_API_KEY` in the host's secret settings, not in the repository.
+- **Access control.** For friends-only access, set `APP_PASSWORD`; the server then requires
+  HTTP Basic auth over HTTPS. Credentials are checked in constant time and are not logged.
+  If you intentionally run without a password, set `RATE_LIMIT_ENABLED=1` and treat the URL
+  as public: anyone with the link can use the app. Keep `APP_PASSWORD` and `LLM_API_KEY` in
+  the host's secret settings, not in the repository.
 - **No tailoring training on scraped resumes.** The resume agent is prompt-based and is not
   trained on public or scraped resumes. A configured model receives the current request as
   runtime context, not as training data controlled by this app. The separate `training/`

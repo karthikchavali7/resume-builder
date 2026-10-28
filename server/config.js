@@ -40,6 +40,7 @@ export function readConfig(env = process.env) {
   const apiKey = toText(env.LLM_API_KEY)
   const localEndpoint = isLocalEndpoint(baseUrl)
   const authPassword = toText(env.APP_PASSWORD)
+  const rateLimitEnabled = toBoolean(env.RATE_LIMIT_ENABLED, Boolean(authPassword))
 
   let parsedUrl = null
   try {
@@ -79,7 +80,7 @@ export function readConfig(env = process.env) {
       password: authPassword,
     },
     rateLimit: {
-      enabled: Boolean(authPassword),
+      enabled: rateLimitEnabled,
       max: Math.round(clamp(toNumber(env.RATE_LIMIT_MAX, 20), 1, 1_000)),
       windowMs: Math.round(
         clamp(toNumber(env.RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000), 1_000, 86_400_000),
