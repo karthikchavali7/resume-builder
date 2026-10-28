@@ -131,7 +131,7 @@ Open http://127.0.0.1:8787. The Node server serves the built frontend from `dist
 backend, so the app falls back to the local agent. Use `npm start` for the built app plus
 API.
 
-### Friends-only deployment
+### Deploying to Render
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/karthikchavali7/resume-builder)
 
@@ -141,12 +141,12 @@ same frontend and API from one origin.
 
 1. Push this repository to GitHub.
 2. In Render, choose **New → Blueprint** and select the repository.
-3. Render reads `render.yaml`. In the service environment, set:
-   - `APP_PASSWORD` — a long, unique password for you and your friends.
-   - `LLM_API_KEY` — your Gemini key. This is a secret; never commit it.
-   - Optionally change `APP_USERNAME` from the default `friend`.
-4. Deploy and open the Render URL. The browser asks for the username and password once.
-5. Confirm `https://your-service.onrender.com/healthz` returns `{"ok":true}`.
+3. Render reads `render.yaml`. In the service environment, set `LLM_API_KEY` to your
+   Gemini key. This is a secret; never commit it.
+4. Optionally set `APP_PASSWORD` to require HTTP Basic auth. If you leave it unset, the app
+   opens directly and anyone with the link can use it; the per-IP tailoring limit stays on.
+5. Deploy and open the Render URL.
+6. Confirm `https://your-service.onrender.com/healthz` returns `{"ok":true}`.
 
 Basic auth protects the page, API, and assets when `APP_PASSWORD` is set. `/healthz` is
 intentionally public for Render's health check. For a no-password deployment, remove
