@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import EditorPanel from './components/editor/EditorPanel'
 import PreviewToolbar from './components/preview/PreviewToolbar'
@@ -29,6 +29,7 @@ export default function App() {
   const [activeTool, setActiveTool] = useState(null)
   const [toast, setToast] = useState(null)
   const [snapshot, setSnapshot] = useState(null)
+  const previewScrollRef = useRef(null)
 
   const { resume, templateId, accent, jobDescription } = state
 
@@ -98,6 +99,7 @@ export default function App() {
     try {
       await downloadResumePdf(resume)
       setToast({ message: 'PDF downloaded. Check your Downloads folder.' })
+      return true
     } catch (error) {
       setToast({
         message:
@@ -105,7 +107,24 @@ export default function App() {
             ? `Could not create the PDF: ${error.message}`
             : 'Could not create the PDF.',
       })
+      return false
     }
+  }
+
+  const handleAgentDownload = async () => {
+    const ok = await handleExport()
+    if (!ok) return
+
+    // Reveal the tailored resume in the main editor/preview after the download
+    // finishes, instead of leaving it hidden behind the agent drawer.
+    setActiveTool(null)
+    setToast({
+      message: 'PDF downloaded. The tailored resume is now shown in the editor and preview.',
+      undo: true,
+    })
+    requestAnimationFrame(() => {
+      previewScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    })
   }
 
   const applyOptimized = (optimization) => {
@@ -186,7 +205,7 @@ export default function App() {
             backgroundSize: '18px 18px',
           }}
         >
-          <div className="preview-scroll h-full overflow-auto">
+          <div ref={previewScrollRef} className="preview-scroll h-full overflow-auto">
             <PreviewToolbar
               zoom={zoom}
               onZoomChange={setZoom}
@@ -232,7 +251,7 @@ export default function App() {
         onUndo={handleUndo}
         canUndo={Boolean(snapshot)}
         onViewAts={() => setActiveTool('ats')}
-        onDownload={handleExport}
+        onDownload={handleAgentDownload}
       />
 
       {toast && (
