@@ -51,6 +51,7 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
   const nextTemplate = getTemplate(result.templateId)
   const gapCount = result.gaps.length
   const priorityCount = result.priorityGaps?.length ?? 0
+  const unsupportedAddedCount = result.unsupportedSkillsAdded?.length ?? 0
   const priorityNote =
     priorityCount > 0 && priorityCount < gapCount ? ` (${priorityCount} high priority)` : ''
 
@@ -149,6 +150,10 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
               {gapCount === 1 ? 'has' : 'have'} no evidence{priorityNote}, so{' '}
               {gapCount === 1 ? 'it honestly caps' : 'they honestly cap'} the score.
             </>
+          ) : unsupportedAddedCount > 0 ? (
+            ` ${unsupportedAddedCount} requirement${
+              unsupportedAddedCount === 1 ? ' was' : 's were'
+            } added to Skills without resume evidence. Review before exporting.`
           ) : (
             ' No unsupported requirements were found.'
           )}
@@ -201,6 +206,7 @@ export default function OptimizeDrawer({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [addMissingSkills, setAddMissingSkills] = useState(true)
   const [backend, setBackend] = useState({
     status: 'idle',
     reachable: false,
@@ -211,11 +217,11 @@ export default function OptimizeDrawer({
   const requestRef = useRef(0)
   const abortRef = useRef(null)
   const busyRef = useRef(false)
-  const latestRef = useRef({ resume, jobDescription, templateId })
+  const latestRef = useRef({ resume, jobDescription, templateId, addMissingSkills })
 
   useEffect(() => {
-    latestRef.current = { resume, jobDescription, templateId }
-  }, [resume, jobDescription, templateId])
+    latestRef.current = { resume, jobDescription, templateId, addMissingSkills }
+  }, [resume, jobDescription, templateId, addMissingSkills])
 
   useEffect(() => {
     if (!open) {
@@ -272,7 +278,12 @@ export default function OptimizeDrawer({
 
     let localOutcome
     try {
-      localOutcome = optimizeResumeForJob({ resume, jobDescription, templateId })
+      localOutcome = optimizeResumeForJob({
+        resume,
+        jobDescription,
+        templateId,
+        includeUnsupportedSkills: addMissingSkills,
+      })
     } catch (cause) {
       setResult(null)
       setError(
@@ -306,6 +317,7 @@ export default function OptimizeDrawer({
         resume,
         jobDescription,
         templateId,
+        includeUnsupportedSkills: addMissingSkills,
         signal: controller.signal,
         timeoutMs,
       })
@@ -315,6 +327,7 @@ export default function OptimizeDrawer({
       if (
         latest.jobDescription !== jobDescription ||
         latest.templateId !== templateId ||
+        latest.addMissingSkills !== addMissingSkills ||
         JSON.stringify(latest.resume) !== JSON.stringify(resume)
       ) {
         setNotice(
@@ -366,6 +379,9 @@ export default function OptimizeDrawer({
   const priorityGapCount =
     activeResult?.priorityGaps?.length ??
     gapDetails.filter((entry) => entry.priority).length
+  const unsupportedSkillSet = new Set(
+    (activeResult?.unsupportedSkillsAdded ?? []).map((term) => term.toLowerCase()),
+  )
 
   const backendChecking = backend.status === 'checking'
   const modelConnected = backend.status === 'ready' && backend.configured
@@ -381,7 +397,7 @@ export default function OptimizeDrawer({
     ? 'Your full resume and this posting are sent to the app server. The server sends the model a copy with structured contact fields omitted; the API key stays server-side.'
     : 'More detail gives a better match. Nothing is sent anywhere; matching runs in this browser.'
   const honestyNote = modelConnected
-    ? 'Applies immediately and is undoable. Only the summary is model-polished. Skills use terms already in your resume. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
+    ? 'Applies immediately and is undoable. Only the summary is model-polished. Skills can include job-description terms when enabled. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
     : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, bullets, projects, certifications, headline, and template stay unchanged.'
 
   return (
@@ -400,7 +416,7 @@ export default function OptimizeDrawer({
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Adds already-proven keywords to your skills.
+                Adds job requirements to your skills, including gaps when enabled.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
@@ -463,6 +479,31 @@ export default function OptimizeDrawer({
             hint={textareaHint}
             disabled={busy}
           />
+
+          <label
+            className={cn(
+              'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
+              addMissingSkills
+                ? 'border-indigo-400/25 bg-indigo-500/[0.07] text-slate-300'
+                : 'border-white/10 bg-white/[0.025] text-slate-400',
+              busy && 'cursor-not-allowed opacity-60',
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={addMissingSkills}
+              onChange={(event) => setAddMissingSkills(event.target.checked)}
+              disabled={busy}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-indigo-500"
+            />
+            <span>
+              <span className="block font-semibold text-slate-200">
+                Add missing job requirements to Skills
+              </span>
+              Adds the posting&apos;s requirement terms even when they are not found in your
+              resume. Review the result before exporting.
+            </span>
+          </label>
 
           <Button
             variant="optimize"
@@ -576,9 +617,8 @@ export default function OptimizeDrawer({
                 Requirements without evidence ({gapDetails.length})
               </p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
-                These are not in your resume anywhere, so they were left out. Rose terms are
-                high priority; amber terms are lower priority but still unmatched. Add them
-                manually only if they are genuinely true — the optimizer will not invent them.
+                These requirements were not found in your resume, so they remain unmatched. Add
+                them manually only if they are genuinely true.
               </p>
               {priorityGapCount > 0 && priorityGapCount < gapDetails.length && (
                 <p className="mt-1 text-[9.5px] text-slate-500">
@@ -646,29 +686,38 @@ export default function OptimizeDrawer({
           {activeResult.skillsAdded.length > 0 && (
             <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
               <p className="text-[11.5px] font-semibold text-slate-100">
-                Skills added from your own evidence
+                {unsupportedSkillSet.size
+                  ? 'Skills added for this job'
+                  : 'Skills added from your own evidence'}
               </p>
               <div className="mt-2 flex flex-wrap gap-1">
                 {activeResult.skillsAdded.map((term) => (
                   <span
                     key={term}
-                    className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-indigo-200 ring-1 ring-inset ring-indigo-400/20"
+                    className={cn(
+                      'rounded-md px-1.5 py-0.5 font-mono text-[9.5px] ring-1 ring-inset',
+                      unsupportedSkillSet.has(term.toLowerCase())
+                        ? 'bg-amber-500/10 text-amber-200 ring-amber-400/20'
+                        : 'bg-indigo-500/10 text-indigo-200 ring-indigo-400/20',
+                    )}
                   >
                     {term}
                   </span>
                 ))}
               </div>
               <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                Each term already appears elsewhere in your experience, projects, or
-                certifications. No new technologies were claimed.
+                {unsupportedSkillSet.size
+                  ? `${unsupportedSkillSet.size} of these terms came from the job description and were not found in your resume. Verify them before exporting.`
+                  : 'Each term already appears elsewhere in your experience, projects, or certifications. No new technologies were claimed.'}
               </p>
             </div>
           )}
 
           <p className="rounded-lg bg-white/[0.025] px-2.5 py-2 text-[10px] leading-relaxed text-slate-500">
             <strong className="font-semibold text-slate-400">Honest limit:</strong> ATS scoring is
-            a heuristic — vendors weigh requirements differently. This maximizes supported matches
-            and clean parsing, but no app can guarantee shortlisting or interviews. A high match
+            a heuristic — vendors weigh requirements differently. This maximizes matches and
+            clean parsing, but no app can guarantee shortlisting or interviews. Skills added from
+            the posting without resume evidence are your responsibility to verify. A high match
             rate is one input; qualifications, competition, and recruiter judgment decide the rest.
           </p>
 

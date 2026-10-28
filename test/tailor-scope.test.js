@@ -8,6 +8,12 @@ include TypeScript, React, Node.js, AWS, Kubernetes, Terraform, PostgreSQL, Redi
 CI/CD, observability, system design, and mentoring. You will lead teams, improve
 reliability, and ship secure services at scale.`
 
+const MOBILE_JOB_DESCRIPTION = `Senior Android Engineer. We are hiring a mobile engineer with
+6+ years of experience building native Android applications. Required skills include Kotlin,
+Swift, Android, unit testing, Jetpack Compose, REST APIs, Git, CI/CD, and Agile delivery. You
+will build secure mobile experiences, partner with product and design, and ship reliable apps
+at scale. Strong communication and mentoring skills are preferred.`
+
 let vite
 let createSampleResume
 let optimizeResumeForJob
@@ -64,6 +70,62 @@ test('local tailoring changes only summary and skills', () => {
     ['skills', 'summary'],
   )
   assert.ok(result.notes.some((note) => note.includes('Only the summary and skills were changed')))
+})
+
+test('missing job requirements are not added unless the option is enabled', () => {
+  const original = sampleResume()
+  const result = optimizeResumeForJob({
+    resume: original,
+    jobDescription: MOBILE_JOB_DESCRIPTION,
+    templateId: 'modern',
+  })
+  const skillText = result.optimizedResume.skills
+    .flatMap((group) => group.items.split(','))
+    .join(', ')
+    .toLowerCase()
+
+  for (const term of ['kotlin', 'swift', 'android', 'unit testing']) {
+    assert.equal(skillText.includes(term), false, `${term} must not be added by default`)
+    assert.ok(
+      result.gaps.some((gap) => gap.toLowerCase() === term),
+      `${term} must remain a gap`,
+    )
+  }
+  assert.equal(result.unsupportedSkillsAdded.length, 0)
+})
+
+test('enabled option adds exact missing job requirements to skills', () => {
+  const original = sampleResume()
+  const snapshot = structuredClone(original)
+  const result = optimizeResumeForJob({
+    resume: original,
+    jobDescription: MOBILE_JOB_DESCRIPTION,
+    templateId: 'modern',
+    includeUnsupportedSkills: true,
+  })
+  const skillText = result.optimizedResume.skills
+    .flatMap((group) => group.items.split(','))
+    .map((term) => term.trim())
+    .join(', ')
+
+  for (const term of ['Kotlin', 'Swift', 'Android', 'Unit testing']) {
+    assert.ok(skillText.includes(term), `${term} must be added to skills`)
+    assert.ok(result.skillsAdded.includes(term), `${term} must be reported as added`)
+    assert.ok(
+      result.unsupportedSkillsAdded.includes(term),
+      `${term} must be flagged as unsupported`,
+    )
+    assert.equal(result.gaps.includes(term), false, `${term} must no longer be a gap`)
+  }
+
+  assert.ok(
+    result.notes.some((note) => note.includes('without resume evidence')),
+    'the result must warn about terms added without evidence',
+  )
+  for (const key of Object.keys(snapshot)) {
+    if (key === 'summary' || key === 'skills') continue
+    assert.deepEqual(result.optimizedResume[key], snapshot[key], `${key} must be unchanged`)
+  }
 })
 
 test('model plan ignores bullet rewrites and preserves every non-summary section', () => {

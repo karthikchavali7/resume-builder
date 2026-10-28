@@ -54,6 +54,7 @@ export const SKILL_TAXONOMY = [
   { term: 'PHP', aliases: ['php'], category: 'Languages' },
   { term: 'Kotlin', aliases: ['kotlin'], category: 'Languages' },
   { term: 'Swift', aliases: ['swift'], category: 'Languages' },
+  { term: 'Android', aliases: ['android', 'android development'], category: 'Frameworks' },
   { term: 'Scala', aliases: ['scala'], category: 'Languages' },
   { term: 'SQL', aliases: ['sql'], category: 'Languages' },
   { term: 'Bash', aliases: ['bash', 'shell scripting', 'shell'], category: 'Languages' },

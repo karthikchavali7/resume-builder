@@ -1,10 +1,10 @@
 import { analyzeResume } from './ats.js'
-import { buildJobPlan, termInText } from './jd.js'
+import { buildJobPlan, canonicalizeSkill, termInText } from './jd.js'
 import { buildSkillTerms, mergeSkillTerms } from './tailor.js'
 
 const MAX_SUMMARY_WORDS = 110
 const MAX_SUMMARY_TERMS = 7
-const MAX_SKILL_ADDITIONS = 8
+const MAX_SKILL_ADDITIONS = 12
 
 // Common nouns read better lowercase inside the summary sentence. Product
 // names, languages, and acronyms (Kubernetes, TypeScript, AWS, REST APIs, Go)
@@ -510,13 +510,24 @@ function reorderSkillGroup(group, plan) {
   }
 }
 
-function upgradeSkills(skills, plan, resume) {
-  const existing = (skills ?? [])
-    .flatMap((group) => splitItems(group.items))
-    .join(', ')
-  const upgrades = buildSkillTerms(plan, resume)
-    .filter((term) => !termInText(term, existing))
-    .slice(0, MAX_SKILL_ADDITIONS)
+function upgradeSkills(skills, plan, resume, includeUnsupportedSkills = false) {
+  const existingTerms = (skills ?? []).flatMap((group) => splitItems(group.items))
+  const existing = existingTerms.join(', ')
+  const existingSet = new Set(existingTerms.map((term) => term.toLowerCase()))
+  const supported = buildSkillTerms(plan, resume).filter(
+    (term) => !termInText(term, existing),
+  )
+  const unsupported = includeUnsupportedSkills
+    ? (plan.gaps ?? [])
+        .filter((entry) => !entry.soft)
+        .map((entry) => canonicalizeSkill(entry.term)?.term ?? entry.term)
+        .filter(
+          (term) =>
+            !termInText(term, existing) &&
+            !supported.some((value) => value.toLowerCase() === term.toLowerCase()),
+        )
+    : []
+  const upgrades = [...unsupported, ...supported].slice(0, MAX_SKILL_ADDITIONS)
   const merged = upgrades.length ? mergeSkillTerms(skills, upgrades) : skills ?? []
 
   let moved = 0
@@ -526,19 +537,34 @@ function upgradeSkills(skills, plan, resume) {
     return result.group
   })
 
-  return { skills: next, added: upgrades, reordered: moved }
+  const added = next
+    .flatMap((group) => splitItems(group.items))
+    .filter((term) => !existingSet.has(term.toLowerCase()))
+  const addedSet = new Set(added.map((term) => term.toLowerCase()))
+  const unsupportedAdded = unsupported.filter((term) =>
+    addedSet.has(term.toLowerCase()),
+  )
+
+  return { skills: next, added, unsupportedAdded, reordered: moved }
 }
 
 /**
- * Tailor the resume to a job description using only evidence already present
- * in the resume. No model, no invented achievements, no new numbers.
+ * Tailor the resume to a job description. By default the local agent uses
+ * only evidence already present in the resume. When includeUnsupportedSkills
+ * is enabled, missing non-soft job requirements are also added to Skills and
+ * flagged for review.
  *
  * Scope is deliberately narrow: only the summary and skills are replaced.
  * Personal details, headline, experience (including bullets), projects,
  * education, certifications, custom sections, section order, and template are
  * preserved byte-for-byte.
  */
-export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
+export function optimizeResumeForJob({
+  resume,
+  jobDescription,
+  templateId,
+  includeUnsupportedSkills = false,
+}) {
   const jd = String(jobDescription ?? '').trim()
   if (wordCount(jd) < 15) {
     throw new Error(
@@ -560,7 +586,7 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
     { title: normalize(resume.personal?.title), changed: false },
     resume,
   )
-  const skillResult = upgradeSkills(resume.skills, plan, resume)
+  const skillResult = upgradeSkills(resume.skills, plan, resume, includeUnsupportedSkills)
 
   const optimizedResume = {
     ...resume,
@@ -569,8 +595,12 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
   }
 
   const after = analyzeResume(optimizedResume, jd, templateId)
+  const optimizedSkillsText = (optimizedResume.skills ?? [])
+    .flatMap((group) => splitItems(group.items))
+    .join(', ')
   const gapRank = { critical: 0, high: 1, medium: 2, lower: 3 }
   const gapDetails = plan.gaps
+    .filter((entry) => !termInText(entry.term, optimizedSkillsText))
     .map((entry) => {
       const importance = entry.importance ?? 'lower'
       return {
@@ -608,9 +638,13 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
   if (skillResult.added.length) {
     changes.push({
       id: 'skills',
-      label: `${skillResult.added.length} supported skill${
+      label: `${skillResult.added.length} skill${
         skillResult.added.length === 1 ? '' : 's'
-      } added`,
+      } added${
+        skillResult.unsupportedAdded.length
+          ? ` · ${skillResult.unsupportedAdded.length} without resume evidence`
+          : ''
+      }`,
       detail: skillResult.added.join(', '),
     })
   } else if (skillResult.reordered) {
@@ -626,7 +660,14 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
     notes.push('The summary already covered the strongest supported keywords.')
   }
   if (skillResult.added.length === 0) {
-    notes.push('No unsupported skills were added; every supported skill was already listed.')
+    notes.push('No skills were added; every supported skill was already listed.')
+  }
+  if (skillResult.unsupportedAdded.length) {
+    notes.push(
+      `${skillResult.unsupportedAdded.length} job requirement${
+        skillResult.unsupportedAdded.length === 1 ? ' was' : 's were'
+      } added to Skills without resume evidence. Review them before exporting.`,
+    )
   }
   notes.push(
     'Only the summary and skills were changed. Experience, experience bullets, projects, education, certifications, headline, contact details, and the template were left untouched.',
@@ -647,6 +688,7 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
       changed: summaryResult.changed,
     },
     skillsAdded: skillResult.added,
+    unsupportedSkillsAdded: skillResult.unsupportedAdded,
     gaps,
     gapDetails,
     priorityGaps,

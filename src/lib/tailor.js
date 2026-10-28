@@ -4,6 +4,7 @@ import { uid } from './utils.js'
 const GROUP_MATCHERS = {
   Languages: ['language', 'programming'],
   Frontend: ['front', 'framework'],
+  Frameworks: ['framework', 'front'],
   Backend: ['backend', 'framework'],
   'Data & Storage': ['data', 'storage', 'database'],
   'Cloud & Infrastructure': ['cloud', 'infra'],

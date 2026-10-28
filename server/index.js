@@ -143,6 +143,7 @@ function validateTailorPayload(body) {
       typeof body.templateId === 'string' && body.templateId.trim()
         ? body.templateId.trim()
         : 'modern',
+    includeUnsupportedSkills: body.includeUnsupportedSkills === true,
   }
 }
 
@@ -160,6 +161,7 @@ function healthPayload(config) {
     features: {
       localFallback: true,
       factCheckedRewrites: false,
+      unsupportedSkillAdditions: true,
       structuredContactFieldsOmitted: true,
       freeTextContactDetailsScrubbed: false,
       authRequired: config.auth.enabled,

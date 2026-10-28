@@ -5,7 +5,8 @@ template, edit on the left, watch the white A4 preview update live on the right,
 a clean PDF. Includes a hybrid ATS checker and one resume agent with two execution paths:
 
 - **Local agent (default)** — deterministic, evidence-bound optimization in the browser.
-  No API key, no server, no upload.
+  No API key, no server, no upload. An optional checkbox can add missing job requirements
+  to Skills for review.
 - **Optional model polish** — if you configure an OpenAI-compatible model in `.env`, the
   app's small Node backend asks it to tighten only the summary. The local agent remains the
   fallback for every failure; the model summary is not independently verified, so review it
@@ -47,12 +48,14 @@ The app chrome is dark; the resume sheet and exported PDF stay white and print-r
   coverage, title alignment, evidence placement, metrics, readability, contact details,
   standard headings, and template safety.
 - **One resume agent** — paste a posting and click **Optimize & tailor**. It changes only
-  two sections: it rewrites the summary for the target role and adds or reorders skills
-  using evidence that already exists in the resume. Experience, experience bullets,
-  projects, education, certifications, contact details, headline, and the selected template
-  stay unchanged. If a model backend is configured, it may polish the summary only; review
-  the result before exporting. The result is applied immediately, with PDF download, an ATS
-  re-check, and one-click undo.
+  two sections: it rewrites the summary for the target role and adds or reorders skills.
+  By default it uses evidence that already exists in the resume. With **Add missing job
+  requirements to Skills** enabled (the default), it also adds the posting’s missing
+  requirement terms, clearly flags them as lacking resume evidence, and leaves them for you
+  to review before exporting. Experience, experience bullets, projects, education,
+  certifications, contact details, headline, and the selected template stay unchanged. If a
+  model backend is configured, it may polish the summary only. The result is applied
+  immediately, with PDF download, an ATS re-check, and one-click undo.
 - **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
   along with any fallback notice. You always know which path produced the result.
 - **Zoom controls** for the preview (50%–125%).
@@ -247,11 +250,14 @@ sanitized, and the configured key is redacted if a provider echoes it.
 1. Click **AI agent** in the top bar.
 2. Paste the full job description — title, required qualifications, preferred skills, and
    responsibilities.
-3. Click **Optimize & tailor**.
-4. Review the before/after score, the source badge, the changes, warnings, and remaining
+3. Leave **Add missing job requirements to Skills** enabled if you want the posting’s
+   unmatched terms added (including terms with no resume evidence), or clear it to keep
+   skills evidence-bound.
+4. Click **Optimize & tailor**.
+5. Review the before/after score, the source badge, the changes, warnings, and remaining
    gaps.
-5. Click **Download PDF** to generate and download the tailored resume file.
-6. Use **Undo** in the result card or toast to restore the resume and template from
+6. Click **Download PDF** to generate and download the tailored resume file.
+7. Use **Undo** in the result card or toast to restore the resume and template from
    immediately before the run.
 
 The drawer checks `GET /api/health` when it opens. If the backend is offline or has no model
@@ -262,10 +268,12 @@ the server.
 
 - **Summary** — rewrites it using only supported terms, and only where a summary mention
   improves ATS placement. It never invents a claim.
-- **Skills** — adds a term only when it is both required by the posting and already
-  supported somewhere in your real resume (including aliases such as `K8s → Kubernetes` or
-  `contract testing → integration testing`). Existing groups and items are preserved; the
-  most relevant ones may move first.
+- **Skills** — by default, adds a term only when it is both required by the posting and
+  already supported somewhere in your real resume (including aliases such as
+  `K8s → Kubernetes` or `contract testing → integration testing`). Existing groups and items
+  are preserved; the most relevant ones may move first. When **Add missing job requirements
+  to Skills** is enabled, unmatched non-soft requirements are added too and flagged as
+  lacking resume evidence.
 
 Everything else stays unchanged: personal details, headline, experience, experience
 bullets, projects, education, certifications, custom sections, section order, and the
@@ -325,6 +333,7 @@ Reports whether a model is configured. It never returns the API key.
   "features": {
     "localFallback": true,
     "factCheckedRewrites": false,
+    "unsupportedSkillAdditions": true,
     "structuredContactFieldsOmitted": true,
     "freeTextContactDetailsScrubbed": false
   }
@@ -340,9 +349,13 @@ and the app stays on the local path.
 {
   "resume": { "...": "resume object" },
   "jobDescription": "full posting text",
-  "templateId": "modern"
+  "templateId": "modern",
+  "includeUnsupportedSkills": true
 }
 ```
+
+Set `includeUnsupportedSkills` to `false` (or omit it) to keep skills evidence-bound;
+`true` adds unmatched non-soft job requirements to Skills and flags them in the result.
 
 The response is the full local optimizer result plus:
 
@@ -353,8 +366,8 @@ The response is the full local optimizer result plus:
 - `llm`: attempt metadata such as whether the model summary was applied
 
 Model failures still return HTTP 200 with `source: "local"`, because the job was completed
-locally. Invalid request bodies return 4xx. The API has no authentication or rate limiting;
-keep it on localhost or protect it at the reverse proxy.
+locally. Invalid request bodies return 4xx. Optional Basic auth and an in-memory per-IP rate
+limit are available; see the deployment section.
 
 ## How the ATS score works
 
@@ -461,9 +474,12 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
   classifier is classification-only and is not part of the resume agent.
 - **No client-side API keys.** Provider settings live in `.env` on the server. The browser
   has no API-key field and never receives the key.
-- **The local agent does not invent experience.** Unsupported requirements remain gaps. That
-  includes Java: unless your own resume contains real Java evidence, the local agent will
-  show Java as a gap.
+- **The local agent does not invent work experience.** Unsupported requirements remain gaps
+  by default. The optional **Add missing job requirements to Skills** setting can copy
+  requirement terms into Skills only; it never rewrites jobs, bullets, employers, roles,
+  dates, or achievements, and it flags the added terms for review. That includes Java:
+  unless your own resume contains real Java evidence, the local agent shows Java as a gap
+  when the option is off.
 - **No guarantee that a model is correct.** Model output is prompt-constrained but not
   independently verified, so review it. The local agent is the fallback.
 - **No shortlisting guarantee.** ATS matching here is a heuristic. A high score is one

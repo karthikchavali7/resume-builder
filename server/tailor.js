@@ -42,10 +42,22 @@ function localResult(
  * agent updates skills; experience, bullets, projects, certifications, and
  * layout are never changed.
  */
-export async function tailorResume({ resume, jobDescription, templateId, config, signal }) {
+export async function tailorResume({
+  resume,
+  jobDescription,
+  templateId,
+  includeUnsupportedSkills = false,
+  config,
+  signal,
+}) {
   let baseline
   try {
-    baseline = optimizeResumeForJob({ resume, jobDescription, templateId })
+    baseline = optimizeResumeForJob({
+      resume,
+      jobDescription,
+      templateId,
+      includeUnsupportedSkills,
+    })
   } catch (error) {
     if (error && typeof error === 'object' && !error.status) error.status = 400
     throw error
@@ -184,7 +196,7 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
     )
   }
   notes.push(
-    'Only the summary was model-edited. Skills were updated locally from resume evidence; experience, bullets, projects, education, certifications, headline, contact fields, and template were left untouched.',
+    'Only the summary was model-edited. Skills were updated locally for this posting; experience, bullets, projects, education, certifications, headline, contact fields, and template were left untouched.',
   )
   if (baseline.jobDescription.length > MODEL_JD_CHARS) {
     notes.push(

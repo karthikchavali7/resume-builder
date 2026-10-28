@@ -93,6 +93,7 @@ export async function requestModelTailoring({
   resume,
   jobDescription,
   templateId,
+  includeUnsupportedSkills = false,
   signal,
   timeoutMs = TAILOR_TIMEOUT_MS,
 }) {
@@ -105,7 +106,12 @@ export async function requestModelTailoring({
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ resume, jobDescription, templateId }),
+      body: JSON.stringify({
+        resume,
+        jobDescription,
+        templateId,
+        includeUnsupportedSkills: Boolean(includeUnsupportedSkills),
+      }),
       signal: request.signal,
     })
 
