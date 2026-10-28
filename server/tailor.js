@@ -35,16 +35,12 @@ function localResult(
   }
 }
 
-function hasBullets(resume) {
-  return [...(resume.experience ?? []), ...(resume.projects ?? [])].some(
-    (item) => (item.bullets ?? []).some((bullet) => String(bullet ?? '').trim()),
-  )
-}
-
 /**
  * Runs the deterministic agent first, then optionally asks a configured
- * OpenAI-compatible model to polish the summary and existing bullets. Every
- * model rewrite is fact-checked and the local result remains the fallback.
+ * OpenAI-compatible model to polish only the summary. Every model rewrite is
+ * fact-checked and the local result remains the fallback. The local agent
+ * updates skills; experience, bullets, projects, certifications, and layout
+ * are never changed.
  */
 export async function tailorResume({ resume, jobDescription, templateId, config, signal }) {
   let baseline
@@ -59,13 +55,10 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
     return localResult(baseline, { configured: false })
   }
 
-  if (
-    !normalize(baseline.optimizedResume.summary) &&
-    !hasBullets(baseline.optimizedResume)
-  ) {
+  if (!normalize(baseline.optimizedResume.summary)) {
     return localResult(baseline, {
       attempted: false,
-      reason: 'There was no summary or bullet text for the model to rewrite, so the local result was used.',
+      reason: 'There was no summary text for the model to rewrite, so the local result was used.',
     })
   }
 
@@ -110,13 +103,13 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
     })
   }
 
-  if (!applied.summaryChanged && applied.acceptedRewrites.length === 0) {
+  if (!applied.summaryChanged) {
     return localResult(baseline, {
       attempted: true,
       reason:
         applied.rejectedRewrites.length > 0
-          ? 'The model proposed changes that failed the resume fact checks, so the local result was kept.'
-          : 'The model returned no changes that improved the evidence-bound wording, so the local result was kept.',
+          ? 'The model proposed a summary that failed the resume fact checks, so the local result was kept.'
+          : 'The model returned no summary change that improved the evidence-bound wording, so the local result was kept.',
       warnings: applied.warnings,
     })
   }
@@ -169,31 +162,16 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
         ? 'Model wording anchored to evidence already in your resume.'
         : 'Summary tailored with keywords already supported by your resume.',
     }
-    const insertAt = changes.findIndex((change) =>
-      ['skills', 'bullets', 'projects', 'template'].includes(change.id),
-    )
+    const insertAt = changes.findIndex((change) => change.id === 'skills')
     if (insertAt >= 0) changes.splice(insertAt, 0, summaryChange)
     else changes.push(summaryChange)
   }
 
-  const acceptedCount = applied.acceptedRewrites.length
-  if (acceptedCount > 0 || modelSummaryChanged) {
-    let detail = 'Model wording tightened while preserving the original facts.'
-    if (acceptedCount > 0 && modelSummaryChanged) {
-      detail = `${acceptedCount} existing bullet${
-        acceptedCount === 1 ? '' : 's'
-      } and the summary rewritten without adding facts.`
-    } else if (acceptedCount > 0) {
-      detail = `${acceptedCount} existing bullet${
-        acceptedCount === 1 ? '' : 's'
-      } rewritten without adding numbers, tools, or achievements.`
-    } else {
-      detail = 'Summary wording tightened without adding facts.'
-    }
+  if (modelSummaryChanged) {
     changes.push({
       id: 'model',
-      label: 'Model-polished wording',
-      detail,
+      label: 'Model-polished summary',
+      detail: 'Summary wording tightened without changing any other section.',
     })
   }
 
@@ -207,11 +185,18 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
       } rejected by the fact checks; the local wording was kept for those.`,
     )
   }
+  if (applied.ignoredRewrites > 0) {
+    notes.push(
+      `${applied.ignoredRewrites} model bullet rewrite${
+        applied.ignoredRewrites === 1 ? ' was' : 's were'
+      } ignored because experience and project bullets are out of scope.`,
+    )
+  }
   notes.push(
     'Model output was checked for new numbers, unsupported tools, names, credentials, and gap keywords before applying.',
   )
   notes.push(
-    'Only the summary and existing bullets were eligible for rewriting; structured contact fields (name, email, phone, location, links) were omitted from the model prompt.',
+    'Only the summary was eligible for model rewriting. Skills were updated locally from resume evidence; experience, bullets, projects, education, certifications, headline, contact fields, and template were left untouched.',
   )
   if (baseline.jobDescription.length > MODEL_JD_CHARS) {
     notes.push(
@@ -249,7 +234,7 @@ export async function tailorResume({ resume, jobDescription, templateId, config,
       configured: true,
       reason: null,
       model: response.model || config.llm.model,
-      rewritesApplied: acceptedCount,
+      rewritesApplied: 0,
       rewritesRejected: applied.rejectedRewrites.length,
       summaryChanged: modelSummaryChanged,
     },

@@ -111,11 +111,22 @@ export default function App() {
   const applyOptimized = (optimization) => {
     if (!optimization?.optimizedResume) return
 
+    // Tailoring is intentionally limited to these two fields. Merge them onto
+    // the current resume so even an unexpected server/model result cannot
+    // alter jobs, bullets, projects, certifications, or layout.
+    const optimized = optimization.optimizedResume
+    const tailoredResume = {
+      ...resume,
+      summary:
+        typeof optimized.summary === 'string' ? optimized.summary : resume.summary,
+      skills: Array.isArray(optimized.skills) ? optimized.skills : resume.skills,
+    }
+
     setSnapshot({ resume, templateId, source: 'optimize' })
     setState((current) => ({
       ...current,
-      resume: optimization.optimizedResume,
-      templateId: optimization.templateId,
+      resume: tailoredResume,
+      templateId,
     }))
 
     const gapCount = optimization.gaps.length
@@ -127,7 +138,7 @@ export default function App() {
       : ''
     const sourceNote = optimization.source === 'llm' ? ' · model-polished' : ''
     setToast({
-      message: `Resume optimized & tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote}`,
+      message: `Summary and skills tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote}`,
       undo: true,
     })
   }

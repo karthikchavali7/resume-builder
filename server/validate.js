@@ -1,6 +1,5 @@
 import { SKILL_TAXONOMY, canonicalizeSkill, termInText } from '../src/lib/jd.js'
 
-const MAX_REWRITES = 12
 const MAX_BULLET_CHARS = 400
 const MIN_SUMMARY_WORDS = 16
 const MAX_SUMMARY_WORDS = 120
@@ -507,8 +506,9 @@ function validateBullet({
 }
 
 /**
- * Applies only model rewrites that survive fact checks. The model cannot add
- * bullets, roles, companies, dates, skills, education, or certifications.
+ * Applies only the model's summary rewrite after fact-checking it. Experience,
+ * experience bullets, projects, skills, education, certifications, contact
+ * fields, headline, and template come from the local baseline unchanged.
  */
 export function applyModelPlan({ baseline, originalResume, candidate }) {
   const resume = structuredClone(baseline.optimizedResume)
@@ -516,12 +516,11 @@ export function applyModelPlan({ baseline, originalResume, candidate }) {
   const originalEvidenceKey = evidenceKey(originalEvidenceText)
   const gaps = baseline.plan?.gaps ?? []
 
-  const acceptedRewrites = []
   const rejectedRewrites = []
   const warnings = []
-  const seen = new Set()
-
   let summaryChanged = false
+  let ignoredRewrites = 0
+
   if (typeof candidate?.summary === 'string') {
     const result = validateSummary({
       candidate: {
@@ -543,80 +542,19 @@ export function applyModelPlan({ baseline, originalResume, candidate }) {
     }
   }
 
-  const rawRewrites = Array.isArray(candidate?.bulletRewrites)
-    ? candidate.bulletRewrites.slice(0, 24)
-    : []
-
-  for (const rewrite of rawRewrites) {
-    if (acceptedRewrites.length >= MAX_REWRITES) break
-
-    const section =
-      rewrite?.section === 'experience'
-        ? 'experience'
-        : rewrite?.section === 'projects'
-          ? 'projects'
-          : null
-    if (!section) {
-      rejectedRewrites.push({ section: rewrite?.section ?? 'unknown', reason: 'unknown section' })
-      continue
-    }
-
-    const id = typeof rewrite.id === 'string' ? rewrite.id : ''
-    const list = section === 'experience' ? resume.experience ?? [] : resume.projects ?? []
-    const item = list.find((entry) => entry.id === id)
-    if (!item) {
-      rejectedRewrites.push({ section, reason: 'unknown item id' })
-      continue
-    }
-
-    const bullets = Array.isArray(item.bullets) ? item.bullets : []
-    const index = findBulletIndex(bullets, rewrite)
-    if (index === null) {
-      rejectedRewrites.push({ section, reason: 'the before text did not match an existing bullet' })
-      continue
-    }
-
-    const key = `${section}:${id}:${index}`
-    if (seen.has(key)) continue
-
-    const before = normalize(bullets[index])
-    const after = normalize(rewrite.after)
-    if (!after || lower(before) === lower(after)) continue
-
-    const checked = validateBullet({
-      bullet: { before, after, evidence: rewrite.evidence },
-      originalResume,
-      originalEvidenceText,
-      originalEvidenceKey,
-      gaps,
-    })
-
-    if (!checked.ok) {
-      rejectedRewrites.push({ section, id, index, reason: checked.reason })
-      warnings.push(
-        `${section === 'experience' ? 'Experience' : 'Project'} bullet ${index + 1} skipped: ${
-          checked.reason
-        }.`,
-      )
-      continue
-    }
-
-    seen.add(key)
-    item.bullets[index] = checked.text
-    acceptedRewrites.push({
-      section,
-      id,
-      index,
-      before,
-      after: checked.text,
-    })
+  if (Array.isArray(candidate?.bulletRewrites) && candidate.bulletRewrites.length > 0) {
+    ignoredRewrites = candidate.bulletRewrites.length
+    warnings.push(
+      'Experience and project bullet rewrites were ignored; this agent only tailors the summary and skills.',
+    )
   }
 
   return {
     resume,
     summaryChanged,
-    acceptedRewrites,
+    acceptedRewrites: [],
     rejectedRewrites,
     warnings,
+    ignoredRewrites,
   }
 }

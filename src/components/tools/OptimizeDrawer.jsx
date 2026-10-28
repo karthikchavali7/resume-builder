@@ -9,8 +9,6 @@ import {
   Download,
   FileText,
   Gauge,
-  LayoutTemplate,
-  ListOrdered,
   Loader2,
   RotateCcw,
   ShieldCheck,
@@ -26,12 +24,8 @@ import { getTemplate } from '../../lib/templates'
 import { cn } from '../../lib/utils'
 
 const CHANGE_ICONS = {
-  headline: FileText,
   summary: FileText,
   skills: Tags,
-  bullets: ListOrdered,
-  projects: ListOrdered,
-  template: LayoutTemplate,
   model: Sparkles,
 }
 
@@ -81,7 +75,7 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
             <span
               title={
                 result.source === 'llm'
-                  ? `Wording polished by ${result.model || 'the configured model'}`
+                  ? `Summary polished by ${result.model || 'the configured model'}`
                   : 'Evidence-bound optimization ran locally'
               }
               className={cn(
@@ -393,8 +387,8 @@ export default function OptimizeDrawer({
     ? 'Your full resume and this posting are sent to the app server. The server sends the model a copy with structured contact fields omitted; the API key stays server-side.'
     : 'More detail gives a better match. Nothing is sent anywhere; matching runs in this browser.'
   const honestyNote = modelConnected
-    ? 'Applies immediately and is undoable. Model rewrites are checked against your resume: new numbers, unsupported tools, names, or credentials, and gap keywords are rejected.'
-    : 'Applies immediately and is undoable. Only keywords already evidenced in your resume are added — experience, tools, numbers, and certifications are never invented.'
+    ? 'Applies immediately and is undoable. Only the summary is model-polished and fact-checked. Skills use terms already in your resume. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
+    : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, bullets, projects, certifications, headline, and template stay unchanged.'
 
   return (
     <Drawer open={open} onClose={onClose} title="AI resume agent" subtitle={subtitle} icon={Zap}>
@@ -408,19 +402,19 @@ export default function OptimizeDrawer({
             <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] leading-relaxed text-slate-400">
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Matches the target headline only when it is accurate.
+                Rewrites only your summary for the target role.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Adds already-proven keywords to your summary and skills.
+                Adds already-proven keywords to your skills.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Puts the most relevant achievements and projects first.
+                Keeps every job, bullet, project, certification, and date unchanged.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Switches unsafe layouts to the ATS-safe template.
+                Leaves your headline, contact details, and template untouched.
               </span>
             </div>
           </div>
@@ -457,7 +451,7 @@ export default function OptimizeDrawer({
               {backendChecking
                 ? 'The local agent works even if the server is offline.'
                 : modelConnected
-                  ? `Wording is polished by ${modelName} and fact-checked before applying. Structured contact fields are omitted from the prompt.`
+                  ? `The summary is polished by ${modelName} and fact-checked before applying. Structured contact fields are omitted from the prompt.`
                   : backendReachableUnconfigured
                     ? backend.reason ||
                       'The server is running but no model is configured. Add LLM_MODEL and, for remote providers, LLM_API_KEY to .env.'

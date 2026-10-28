@@ -414,8 +414,10 @@ if (isDirectRun) {
       }
       console.log(
         config.auth.enabled
-          ? '[server] Friends-only Basic auth enabled.'
-          : '[server] Auth disabled (local mode). Set APP_PASSWORD before sharing publicly.',
+          ? '[server] Optional Basic auth enabled.'
+          : config.rateLimit.enabled
+            ? '[server] Auth disabled; per-IP rate limiting is on.'
+            : '[server] Auth disabled; anyone with the URL can use this instance.',
       )
 
       const shutdown = () => {

@@ -7,9 +7,9 @@ a clean PDF. Includes a hybrid ATS checker and one resume agent with two executi
 - **Local agent (default)** — deterministic, evidence-bound optimization in the browser.
   No API key, no server, no upload.
 - **Optional model polish** — if you configure an OpenAI-compatible model in `.env`, the
-  app's small Node backend asks it to tighten the summary and existing bullets. Every
-  model rewrite is fact-checked against your resume before it is applied, and the local
-  agent remains the fallback for every failure.
+  app's small Node backend asks it to tighten only the summary. Every model rewrite is
+  fact-checked against your resume before it is applied, and the local agent remains the
+  fallback for every failure.
 
 There is no account or database, and the model API key never reaches the browser.
 
@@ -46,16 +46,15 @@ The app chrome is dark; the resume sheet and exported PDF stay white and print-r
 - **ATS resume check** — a local, hybrid weighted audit with a 0–100 score: job keyword
   coverage, title alignment, evidence placement, metrics, readability, contact details,
   standard headings, and template safety.
-- **One resume agent** — paste a posting and click **Optimize & tailor**. The local agent
-  aligns the headline when truthful, enriches the summary and skills with evidence that
-  already exists, reorders achievements by relevance, switches unsafe layouts to Technical,
-  and re-scores locally. If a model backend is configured, it also rewrites the summary and
-  existing bullets, subject to fact checks. The result is applied immediately, with PDF
-  download, an ATS re-check, and one-click undo.
+- **One resume agent** — paste a posting and click **Optimize & tailor**. It changes only
+  two sections: it rewrites the summary for the target role and adds or reorders skills
+  using evidence that already exists in the resume. Experience, experience bullets,
+  projects, education, certifications, contact details, headline, and the selected template
+  stay unchanged. If a model backend is configured, it may polish the summary only,
+  subject to fact checks. The result is applied immediately, with PDF download, an ATS
+  re-check, and one-click undo.
 - **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
   along with any fallback notice. You always know which path produced the result.
-- **ATS-safe layout switch** — the agent switches Modern (two-column) to Technical
-  (single-column) so parsers read sections in order. Safe layouts are left alone.
 - **Zoom controls** for the preview (50%–125%).
 
 ## Stack
@@ -261,33 +260,27 @@ the server.
 
 ### What the local agent changes
 
-- **Headline** — adopts the posting's exact title only when it does not overstate seniority
-  or switch your specialization. Otherwise it keeps your title and explains why.
-- **Summary** — adds only supported terms, and only where a summary mention actually
-  improves ATS placement. It does not repeat keywords already strong in quantified
-  experience, and it never invents a claim.
-- **Experience and projects** — ranks bullets by relevance and moves the strongest matching
-  evidence first. Project tech-stack lines and role titles count as evidence.
+- **Summary** — rewrites it using only supported terms, and only where a summary mention
+  improves ATS placement. It never invents a claim.
 - **Skills** — adds a term only when it is both required by the posting and already
   supported somewhere in your real resume (including aliases such as `K8s → Kubernetes` or
-  `contract testing → integration testing`). Existing groups and items are preserved.
-- **Layout** — if the current template is not ATS-safe, it switches to **Technical**
-  (single-column). Safe template choices are left alone.
+  `contract testing → integration testing`). Existing groups and items are preserved; the
+  most relevant ones may move first.
+
+Everything else stays unchanged: personal details, headline, experience, experience
+bullets, projects, education, certifications, custom sections, section order, and the
+selected template.
 
 This local pass always runs first, including when a model is configured.
 
 ### What the model may rewrite
 
-When a model backend is configured, the model is allowed to improve only:
-
-- the **summary**, and
-- **existing achievement bullets** in experience and projects.
-
-It cannot add, remove, merge, split, or reorder bullets. It cannot change the headline,
-skills, employers, roles, dates, education, certifications, contact details, or structure.
-It sees the deterministic baseline, the target posting, supported keywords, and the list of
-unsupported gap terms as context. The local analysis uses the full posting you provide; the
-model prompt contains the first 16,000 characters and marks the rest truncated.
+When a model backend is configured, the model is allowed to improve only the **summary**.
+It cannot change experience, bullets, projects, skills, employers, roles, dates, education,
+certifications, contact details, headline, or structure. It sees the deterministic
+baseline, the target posting, supported keywords, and the list of unsupported gap terms as
+context. The local analysis uses the full posting you provide; the model prompt contains the
+first 16,000 characters and marks the rest truncated.
 
 The result is applied only if it survives the fact checks below.
 
@@ -297,14 +290,11 @@ Every model rewrite is checked on the server before it can be applied:
 
 - **Schema** — the response must be a JSON object with the expected fields. Markdown fences
   and a short preamble are tolerated; invalid JSON causes a local fallback.
-- **Bindings** — each bullet rewrite must target an existing baseline item and match the
-  existing bullet text. Unknown IDs, wrong indexes, and made-up bullet text are rejected.
+- **Scope** — only the summary is accepted. Any experience or project bullet rewrite in the
+  model response is ignored and never applied.
 - **New numbers** — a summary may use only numbers that appear somewhere in the original
-  resume. A bullet rewrite may use only numbers already in that exact bullet. New metrics
-  are rejected.
-- **Preserved numbers** — a bullet rewrite must keep the numbers from its original bullet;
-  the model cannot silently drop a metric.
-- **Tools and technologies** — a rewrite may not introduce a term from the software
+  resume. New metrics are rejected.
+- **Tools and technologies** — the summary may not introduce a term from the software
   taxonomy or a supplemental tool list unless the original resume already contains it.
 - **Names and organizations** — unrecognized capitalized names, schools, employers, and
   acronyms are rejected unless the original resume contains them. This catches additions
@@ -320,16 +310,14 @@ Every model rewrite is checked on the server before it can be applied:
 - **Placeholders** — bracketed placeholders, `TODO`, `TBD`, and `N/A` are rejected.
 - **Summary evidence** — a changed summary must include at least one exact supporting phrase
   copied from the original resume.
-- **Length and format** — the summary must be 16–120 words; bullets 5–40 words. Empty,
-  overlong, or malformed rewrites are rejected.
-- **ATS guard** — after applying the accepted rewrites, the local ATS score may not drop
+- **Length and format** — the summary must be 16–120 words. Empty, overlong, or malformed
+  rewrites are rejected.
+- **ATS guard** — after applying the accepted summary, the local ATS score may not drop
   below the local baseline, and the count of supported matched keywords may not decrease.
   If either guard fails, the entire model result is rejected and the local baseline is used.
 
-Rejected rewrites are skipped individually; valid rewrites from the same response may still
-be applied. If no valid model change remains, the result is the local baseline with a
-fallback notice. The result card reports the source and, when relevant, how many model
-changes were rejected.
+If no valid summary change remains, the result is the local baseline with a fallback notice.
+The result card reports the source and, when relevant, how many model changes were rejected.
 
 The fact layer is deliberately conservative. It cannot prove every possible semantic
 nuance of a sentence, so review the result before exporting. It is designed to prevent the
@@ -473,9 +461,10 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
   server. The server then sends the configured provider a copy with the **structured contact
   fields omitted**: name, email, phone, location, and personal links. It still includes
   companies, roles, dates, bullets, skills, education, certifications, and the job
-  description as context. Free-text contact details typed into the summary or a bullet are
-  **not** automatically scrubbed, so remove them from body text if that matters. The
-  provider's retention and training policies apply to that request.
+  description as context, but only the summary may be changed in the result. Free-text
+  contact details typed into the summary or a bullet are **not** automatically scrubbed,
+  so remove them from body text if that matters. The provider's retention and training
+  policies apply to that request.
 - **No database.** The server does not store the resume or posting. It logs only high-level
   request metadata such as source, model name, rewrite counts, and timing.
 - **Key handling.** `LLM_API_KEY` is read by the server from `.env` and is never included in
@@ -525,9 +514,9 @@ and no checker can guarantee parsing or ranking. Always inspect the exported PDF
   `vite.config.js` to match.
 - **Ollama** — run `ollama serve`, pull the model you name in `LLM_MODEL`, and use the
   OpenAI-compatible base URL ending in `/v1`.
-- **“No valid model changes”** — the model's proposed summary or bullets failed the fact
-  checks. The local result was kept. This is expected for an overreaching response; inspect
-  the warnings and try a different model or prompt-compatible endpoint.
+- **“No valid model changes”** — the model's proposed summary failed the fact checks. The
+  local result was kept. This is expected for an overreaching response; inspect the warnings
+  and try a different model or prompt-compatible endpoint.
 - **The app works but the model never runs** — make sure you are using `npm run dev` with
   `npm run server` running, or the production `npm start` after `npm run build`.
 
@@ -540,7 +529,7 @@ server/
   env.js                       Minimal dependency-free .env loader
   llm.js                       OpenAI-compatible chat client, retry and timeout handling
   prompt.js                    Contact-free prompt, schema, supported/gap context
-  validate.js                  Fact checks for model rewrites
+  validate.js                  Fact checks for model summary rewrites
   tailor.js                    Local-first orchestration and model fallback
   json.js                      Tolerant model JSON parser
 
@@ -565,13 +554,14 @@ src/
     exportPdf.js               Direct, selectable-text A4 PDF generation with jsPDF
     importResume.js            Local PDF/DOCX/TXT/MD extraction and conservative parser
     jd.js                      Keyword taxonomy, JD extraction, evidence mapping
-    optimize.js                Local agent engine: parse, evidence-map, rewrite, re-score
+    optimize.js                Local agent engine: summary/skills tailoring and re-score
     tailor.js                  Deterministic skill validation and merge
     storage.js                 localStorage load/save + normalization
     templates.js               Template registry + ATS-safe flags
     utils.js                   IDs, date ranges, reordering
   index.css                    Tailwind, dark UI, A4 sheet, print, animations
 
+test/                          Tailoring-scope regression tests (`npm test`)
 training/                      Experimental ResumeAtlas role classifier (not used by the app)
 ```
 

@@ -1,7 +1,6 @@
 import { analyzeResume } from './ats.js'
 import { buildJobPlan, termInText } from './jd.js'
 import { buildSkillTerms, mergeSkillTerms } from './tailor.js'
-import { ATS_SAFE_TEMPLATE, isAtsSafeTemplate } from './templates.js'
 
 const MAX_SUMMARY_WORDS = 110
 const MAX_SUMMARY_TERMS = 7
@@ -533,6 +532,11 @@ function upgradeSkills(skills, plan, resume) {
 /**
  * Tailor the resume to a job description using only evidence already present
  * in the resume. No model, no invented achievements, no new numbers.
+ *
+ * Scope is deliberately narrow: only the summary and skills are replaced.
+ * Personal details, headline, experience (including bullets), projects,
+ * education, certifications, custom sections, section order, and template are
+ * preserved byte-for-byte.
  */
 export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
   const jd = String(jobDescription ?? '').trim()
@@ -550,31 +554,21 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
   }
 
   const before = analyzeResume(resume, jd, templateId)
-  const targetTemplate = isAtsSafeTemplate(templateId) ? templateId : ATS_SAFE_TEMPLATE
-  const templateChanged = targetTemplate !== templateId
-
-  const currentTitle = normalize(resume.personal?.title)
-  const headline = chooseHeadline(resume, plan)
   const summaryResult = buildSummary(
-    { ...resume, personal: { ...resume.personal, title: headline.title } },
+    resume,
     plan,
-    headline,
+    { title: normalize(resume.personal?.title), changed: false },
     resume,
   )
-  const experienceResult = reorderExperience(resume.experience, plan)
-  const projectResult = reorderProjects(resume.projects, plan)
   const skillResult = upgradeSkills(resume.skills, plan, resume)
 
   const optimizedResume = {
     ...resume,
-    personal: { ...resume.personal, title: headline.title },
     summary: summaryResult.summary,
-    experience: experienceResult.experience,
-    projects: projectResult.projects,
     skills: skillResult.skills,
   }
 
-  const after = analyzeResume(optimizedResume, jd, targetTemplate)
+  const after = analyzeResume(optimizedResume, jd, templateId)
   const gapRank = { critical: 0, high: 1, medium: 2, lower: 3 }
   const gapDetails = plan.gaps
     .map((entry) => {
@@ -600,13 +594,6 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
   ).length
 
   const changes = []
-  if (headline.changed) {
-    changes.push({
-      id: 'headline',
-      label: 'Headline aligned',
-      detail: `${currentTitle || '(empty)'} → ${headline.title}`,
-    })
-  }
   if (summaryResult.changed) {
     changes.push({
       id: 'summary',
@@ -626,54 +613,33 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
       } added`,
       detail: skillResult.added.join(', '),
     })
-  }
-  if (experienceResult.moved) {
+  } else if (skillResult.reordered) {
     changes.push({
-      id: 'bullets',
-      label: 'Experience reordered',
-      detail: `${experienceResult.moved} achievement${
-        experienceResult.moved === 1 ? '' : 's'
-      } moved so the most relevant evidence is read first.`,
-    })
-  }
-  if (projectResult.moved || projectResult.bulletMoves) {
-    changes.push({
-      id: 'projects',
-      label: projectResult.moved ? 'Projects reordered' : 'Project evidence reordered',
-      detail:
-        projectResult.moved && projectResult.bulletMoves
-          ? 'The most relevant projects and project bullets now come first.'
-          : projectResult.moved
-            ? 'The projects most relevant to this posting now come first.'
-            : 'Project bullets were reordered so the most relevant evidence is read first.',
-    })
-  }
-  if (templateChanged) {
-    changes.push({
-      id: 'template',
-      label: 'ATS-safe layout applied',
-      detail: 'Switched to the single-column Technical template for cleaner parsing.',
+      id: 'skills',
+      label: 'Skills reordered',
+      detail: 'The most relevant existing skills now appear first.',
     })
   }
 
   const notes = []
-  if (!headline.changed) notes.push(headline.reason)
   if (!summaryResult.changed) {
     notes.push('The summary already covered the strongest supported keywords.')
   }
   if (skillResult.added.length === 0) {
     notes.push('No unsupported skills were added; every supported skill was already listed.')
   }
+  notes.push(
+    'Only the summary and skills were changed. Experience, experience bullets, projects, education, certifications, headline, contact details, and the template were left untouched.',
+  )
 
   return {
     optimizedResume,
-    templateId: targetTemplate,
+    templateId,
     previousTemplateId: templateId,
     jobDescription: jd,
     plan,
     before,
     after,
-    headline,
     summary: {
       before: String(resume.summary ?? '').trim(),
       after: summaryResult.summary,
@@ -688,7 +654,7 @@ export function optimizeResumeForJob({ resume, jobDescription, templateId }) {
     matchedSupported,
     changes,
     notes,
-    templateChanged,
+    templateChanged: false,
     coverage: {
       matched: after.keywords.terms.filter((entry) => entry.matched).length,
       total: after.keywords.terms.length,

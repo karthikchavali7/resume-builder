@@ -193,7 +193,7 @@ function verdictFor(score) {
   if (score >= 70)
     return {
       title: 'Good foundation',
-      note: 'Solid structure and content. A targeted rewrite of the summary and top bullets will sharpen the match.',
+      note: 'Solid structure and content. A targeted rewrite of the summary and skills will sharpen the match.',
     }
   if (score >= 50)
     return {
