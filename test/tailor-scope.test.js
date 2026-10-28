@@ -128,6 +128,64 @@ test('enabled option adds exact missing job requirements to skills', () => {
   }
 })
 
+test('model experience additions are append-only and preserve existing bullets', () => {
+  const original = sampleResume()
+  const baseline = optimizeResumeForJob({
+    resume: original,
+    jobDescription: MOBILE_JOB_DESCRIPTION,
+    templateId: 'modern',
+    includeExperienceAdditions: true,
+  })
+  const latestRole = original.experience[0]
+  const added = 'Built Kotlin and Swift features for Android and iOS workflows.'
+  const applied = applyModelPlan({
+    baseline,
+    originalResume: original,
+    candidate: {
+      summary: baseline.optimizedResume.summary,
+      experienceAdditions: [
+        {
+          roleId: latestRole.id,
+          bullets: [added, original.experience[0].bullets[0], ''],
+        },
+      ],
+    },
+  })
+
+  assert.equal(applied.experienceChanged, true)
+  assert.deepEqual(applied.addedExperienceBullets, [added])
+  assert.deepEqual(applied.resume.experience[0].bullets, [...latestRole.bullets, added])
+  assert.deepEqual(applied.resume.experience.slice(1), original.experience.slice(1))
+  assert.equal(applied.summaryChanged, false)
+  assert.equal(applied.ignoredExperienceAdditions, 2)
+})
+
+test('model experience additions are ignored when the option is disabled', () => {
+  const original = sampleResume()
+  const baseline = optimizeResumeForJob({
+    resume: original,
+    jobDescription: MOBILE_JOB_DESCRIPTION,
+    templateId: 'modern',
+  })
+  const applied = applyModelPlan({
+    baseline,
+    originalResume: original,
+    candidate: {
+      summary: baseline.optimizedResume.summary,
+      experienceAdditions: [
+        {
+          roleId: original.experience[0].id,
+          bullets: ['An unapproved experience claim.'],
+        },
+      ],
+    },
+  })
+
+  assert.equal(applied.experienceChanged, false)
+  assert.deepEqual(applied.resume.experience, original.experience)
+  assert.equal(applied.ignoredExperienceAdditions, 1)
+})
+
 test('model plan ignores bullet rewrites and preserves every non-summary section', () => {
   const original = sampleResume()
   const baseline = optimizeResumeForJob({

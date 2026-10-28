@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
+  Briefcase,
   Check,
   CheckCircle2,
   Cloud,
@@ -26,6 +27,7 @@ import { cn } from '../../lib/utils'
 const CHANGE_ICONS = {
   summary: FileText,
   skills: Tags,
+  experience: Briefcase,
   model: Sparkles,
 }
 
@@ -197,6 +199,7 @@ export default function OptimizeDrawer({
   jobDescription,
   onJobDescriptionChange,
   onApplyOptimized,
+  onNoChanges,
   onUndo,
   canUndo,
   onViewAts,
@@ -207,6 +210,7 @@ export default function OptimizeDrawer({
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [addMissingSkills, setAddMissingSkills] = useState(true)
+  const [addExperienceLines, setAddExperienceLines] = useState(true)
   const [backend, setBackend] = useState({
     status: 'idle',
     reachable: false,
@@ -217,11 +221,23 @@ export default function OptimizeDrawer({
   const requestRef = useRef(0)
   const abortRef = useRef(null)
   const busyRef = useRef(false)
-  const latestRef = useRef({ resume, jobDescription, templateId, addMissingSkills })
+  const latestRef = useRef({
+    resume,
+    jobDescription,
+    templateId,
+    addMissingSkills,
+    addExperienceLines,
+  })
 
   useEffect(() => {
-    latestRef.current = { resume, jobDescription, templateId, addMissingSkills }
-  }, [resume, jobDescription, templateId, addMissingSkills])
+    latestRef.current = {
+      resume,
+      jobDescription,
+      templateId,
+      addMissingSkills,
+      addExperienceLines,
+    }
+  }, [resume, jobDescription, templateId, addMissingSkills, addExperienceLines])
 
   useEffect(() => {
     if (!open) {
@@ -283,6 +299,7 @@ export default function OptimizeDrawer({
         jobDescription,
         templateId,
         includeUnsupportedSkills: addMissingSkills,
+        includeExperienceAdditions: addExperienceLines,
       })
     } catch (cause) {
       setResult(null)
@@ -298,6 +315,7 @@ export default function OptimizeDrawer({
     if (!useModel) {
       setResult(localOutcome)
       if (localOutcome.changes.length > 0) onApplyOptimized(localOutcome)
+      else onNoChanges?.('No changes were needed — your resume already covers this posting.')
       return
     }
 
@@ -318,6 +336,7 @@ export default function OptimizeDrawer({
         jobDescription,
         templateId,
         includeUnsupportedSkills: addMissingSkills,
+        includeExperienceAdditions: addExperienceLines,
         signal: controller.signal,
         timeoutMs,
       })
@@ -328,6 +347,7 @@ export default function OptimizeDrawer({
         latest.jobDescription !== jobDescription ||
         latest.templateId !== templateId ||
         latest.addMissingSkills !== addMissingSkills ||
+        latest.addExperienceLines !== addExperienceLines ||
         JSON.stringify(latest.resume) !== JSON.stringify(resume)
       ) {
         setNotice(
@@ -338,6 +358,11 @@ export default function OptimizeDrawer({
 
       setResult(remote)
       if (remote.changes.length > 0) onApplyOptimized(remote)
+      else
+        onNoChanges?.(
+          remote.fallbackReason ??
+            'No changes were needed — your resume already covers this posting.',
+        )
 
       if (remote.source === 'local' && remote.fallbackReason) {
         setNotice(remote.fallbackReason)
@@ -348,6 +373,13 @@ export default function OptimizeDrawer({
 
       setResult(localOutcome)
       if (localOutcome.changes.length > 0) onApplyOptimized(localOutcome)
+      else
+        onNoChanges?.(
+          `The model backend could not be used, so the local agent was applied. ${
+            localOutcome.fallbackReason ??
+            'No additional changes were needed for this posting.'
+          }`,
+        )
       setNotice(
         `The model backend could not be used, so the local agent was applied. ${
           cause instanceof Error ? cause.message : 'The request failed.'
@@ -397,8 +429,8 @@ export default function OptimizeDrawer({
     ? 'Your full resume and this posting are sent to the app server. The server sends the model a copy with structured contact fields omitted; the API key stays server-side.'
     : 'More detail gives a better match. Nothing is sent anywhere; matching runs in this browser.'
   const honestyNote = modelConnected
-    ? 'Applies immediately and is undoable. Only the summary is model-polished. Skills can include job-description terms when enabled. Jobs, bullets, projects, certifications, headline, and template stay unchanged.'
-    : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, bullets, projects, certifications, headline, and template stay unchanged.'
+    ? 'Applies immediately and is undoable. The model may polish the summary and append new experience lines when enabled; existing bullets are never edited. Skills can include job-description terms. Review before exporting.'
+    : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, existing bullets, projects, certifications, headline, and template stay unchanged.'
 
   return (
     <Drawer open={open} onClose={onClose} title="AI resume agent" subtitle={subtitle} icon={Zap}>
@@ -412,7 +444,7 @@ export default function OptimizeDrawer({
             <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] leading-relaxed text-slate-400">
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Rewrites only your summary for the target role.
+                Rewrites your summary for the target role.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
@@ -420,7 +452,11 @@ export default function OptimizeDrawer({
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Keeps every job, bullet, project, certification, and date unchanged.
+                Keeps existing jobs, bullets, projects, certifications, and dates unchanged.
+              </span>
+              <span className="flex items-start gap-1.5">
+                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                Can append job-description lines to your latest role when enabled.
               </span>
               <span className="flex items-start gap-1.5">
                 <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
@@ -461,7 +497,7 @@ export default function OptimizeDrawer({
               {backendChecking
                 ? 'The local agent works even if the server is offline.'
                 : modelConnected
-                  ? `The summary is polished by ${modelName}. Structured contact fields are omitted from the prompt.`
+                  ? `The summary and optional experience lines are written by ${modelName}. Structured contact fields are omitted from the prompt.`
                   : backendReachableUnconfigured
                     ? backend.reason ||
                       'The server is running but no model is configured. Add LLM_MODEL and, for remote providers, LLM_API_KEY to .env.'
@@ -502,6 +538,31 @@ export default function OptimizeDrawer({
               </span>
               Adds the posting&apos;s requirement terms even when they are not found in your
               resume. Review the result before exporting.
+            </span>
+          </label>
+
+          <label
+            className={cn(
+              'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
+              addExperienceLines && modelConnected
+                ? 'border-amber-400/25 bg-amber-500/[0.06] text-slate-300'
+                : 'border-white/10 bg-white/[0.025] text-slate-400',
+              (busy || !modelConnected) && 'cursor-not-allowed opacity-60',
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={addExperienceLines}
+              onChange={(event) => setAddExperienceLines(event.target.checked)}
+              disabled={busy || !modelConnected}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-amber-500"
+            />
+            <span>
+              <span className="block font-semibold text-slate-200">
+                Add job-description lines to experience
+              </span>
+              Appends up to 3 new bullets to your most recent role. Existing bullets are never
+              edited. Requires the model backend; review before exporting.
             </span>
           </label>
 
@@ -607,6 +668,24 @@ export default function OptimizeDrawer({
                 for this posting.{' '}
                 {activeResult.notes[0] ?? 'Download it as-is, or edit any remaining gaps manually.'}
               </span>
+            </div>
+          )}
+
+          {activeResult.experienceAdded?.length > 0 && (
+            <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-semibold text-amber-100">
+                <Briefcase size={14} className="shrink-0 text-amber-300" />
+                Experience lines added
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-[10.5px] leading-relaxed text-slate-300">
+                {activeResult.experienceAdded.map((bullet, index) => (
+                  <li key={`${index}-${bullet}`}>{bullet}</li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                Appended to your most recent role. Existing bullets were not edited. Review before
+                exporting.
+              </p>
             </div>
           )}
 

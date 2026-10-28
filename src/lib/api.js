@@ -94,6 +94,7 @@ export async function requestModelTailoring({
   jobDescription,
   templateId,
   includeUnsupportedSkills = false,
+  includeExperienceAdditions = false,
   signal,
   timeoutMs = TAILOR_TIMEOUT_MS,
 }) {
@@ -111,6 +112,7 @@ export async function requestModelTailoring({
         jobDescription,
         templateId,
         includeUnsupportedSkills: Boolean(includeUnsupportedSkills),
+        includeExperienceAdditions: Boolean(includeExperienceAdditions),
       }),
       signal: request.signal,
     })

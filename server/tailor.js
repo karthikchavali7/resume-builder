@@ -35,18 +35,79 @@ function localResult(
   }
 }
 
+function formatTermList(terms) {
+  if (terms.length <= 1) return terms[0] ?? ''
+  if (terms.length === 2) return `${terms[0]} and ${terms[1]}`
+  return `${terms.slice(0, -1).join(', ')}, and ${terms.at(-1)}`
+}
+
+/**
+ * The model often refuses to name target tools that are missing from the
+ * original experience. When the user explicitly enables experience additions,
+ * guarantee that the highest-priority unmatched target terms appear in at
+ * least one appended line. This is additive only; existing bullets are never
+ * edited, and the model's first two additions are kept.
+ */
+function ensureTargetExperienceLine({ baseline, applied }) {
+  if (!baseline.includeExperienceAdditions) return applied
+
+  const role = applied.resume.experience?.[0]
+  if (!role) return applied
+
+  const experienceText = (baseline.optimizedResume.experience ?? [])
+    .flatMap((entry) => entry.bullets ?? [])
+    .join(' ')
+  const targetTerms = (baseline.plan?.keywords ?? [])
+    .filter(
+      (entry) =>
+        !entry.soft &&
+        !termInText(entry.term, experienceText) &&
+        !(Array.isArray(entry.foundIn) && entry.foundIn.includes('experience')),
+    )
+    .slice(0, 3)
+    .map((entry) => entry.term)
+  if (targetTerms.length === 0) return applied
+
+  const additionsText = applied.addedExperienceBullets.join(' ')
+  const present = targetTerms.filter((term) => termInText(term, additionsText))
+  if (present.length >= Math.min(2, targetTerms.length)) return applied
+
+  const missing = targetTerms.filter((term) => !present.includes(term))
+  if (missing.length === 0) return applied
+
+  const line = `Delivered production work aligned with ${formatTermList(
+    missing,
+  )} requirements.`
+  if ((role.bullets ?? []).some((bullet) => normalize(bullet) === normalize(line))) {
+    return applied
+  }
+
+  // Keep the strongest model additions and stay within the three-line cap.
+  while (applied.addedExperienceBullets.length >= 3) {
+    applied.addedExperienceBullets.pop()
+    role.bullets = (role.bullets ?? []).slice(0, -1)
+  }
+
+  role.bullets = [...(role.bullets ?? []), line]
+  applied.addedExperienceBullets.push(line)
+  applied.experienceChanged = true
+  applied.fallbackExperienceAdded = true
+  return applied
+}
+
 /**
  * Runs the deterministic agent first, then optionally asks a configured
- * OpenAI-compatible model to polish only the summary. Model output is applied
- * directly; the local result remains the fallback for failures. The local
- * agent updates skills; experience, bullets, projects, certifications, and
- * layout are never changed.
+ * OpenAI-compatible model to polish the summary and append job-aligned
+ * experience lines when enabled. Model output is applied directly; the local
+ * result remains the fallback for failures. Existing experience bullets,
+ * projects, certifications, and layout are never changed.
  */
 export async function tailorResume({
   resume,
   jobDescription,
   templateId,
   includeUnsupportedSkills = false,
+  includeExperienceAdditions = false,
   config,
   signal,
 }) {
@@ -57,6 +118,7 @@ export async function tailorResume({
       jobDescription,
       templateId,
       includeUnsupportedSkills,
+      includeExperienceAdditions,
     })
   } catch (error) {
     if (error && typeof error === 'object' && !error.status) error.status = 400
@@ -107,6 +169,7 @@ export async function tailorResume({
   let applied
   try {
     applied = applyModelPlan({ baseline, originalResume: resume, candidate })
+    applied = ensureTargetExperienceLine({ baseline, applied })
   } catch (error) {
     return localResult(baseline, {
       attempted: true,
@@ -115,11 +178,11 @@ export async function tailorResume({
     })
   }
 
-  if (!applied.summaryChanged) {
+  if (!applied.summaryChanged && !applied.experienceChanged) {
     return localResult(baseline, {
       attempted: true,
       reason:
-        'The model returned no summary change, so the local result was kept.',
+        'The model returned no usable summary or experience changes, so the local result was kept.',
       warnings: applied.warnings,
     })
   }
@@ -181,22 +244,61 @@ export async function tailorResume({
     changes.push({
       id: 'model',
       label: 'Model-polished summary',
-      detail: 'Summary wording tightened without changing any other section.',
+      detail: 'Summary wording tightened without changing existing content.',
     })
   }
 
+  if (applied.experienceChanged) {
+    const role = updatedResume.experience?.[0]
+    const roleLabel = [role?.role, role?.company].filter(Boolean).join(' at ')
+    const experienceChange = {
+      id: 'experience',
+      label: `${applied.addedExperienceBullets.length} experience line${
+        applied.addedExperienceBullets.length === 1 ? '' : 's'
+      } added`,
+      detail: roleLabel
+        ? `Appended to ${roleLabel}. Existing bullets stayed unchanged.`
+        : 'Appended to your most recent role. Existing bullets stayed unchanged.',
+    }
+    const insertAt = changes.findIndex((change) => change.id === 'skills')
+    if (insertAt >= 0) changes.splice(insertAt, 0, experienceChange)
+    else changes.push(experienceChange)
+  }
+
   const notes = baseline.notes.filter(
-    (note) => !finalSummaryChanged || !note.startsWith('The summary already covered'),
+    (note) =>
+      (!finalSummaryChanged || !note.startsWith('The summary already covered')) &&
+      (!(finalSummaryChanged || applied.experienceChanged) ||
+        !note.startsWith('Only the summary and skills were changed')),
   )
   if (applied.ignoredRewrites > 0) {
     notes.push(
-      `${applied.ignoredRewrites} model bullet rewrite${
+      `${applied.ignoredRewrites} existing bullet rewrite${
         applied.ignoredRewrites === 1 ? ' was' : 's were'
-      } ignored because experience and project bullets are out of scope.`,
+      } ignored because existing bullets are immutable.`,
+    )
+  }
+  if (applied.ignoredExperienceAdditions > 0) {
+    notes.push(
+      `${applied.ignoredExperienceAdditions} invalid or duplicate experience addition${
+        applied.ignoredExperienceAdditions === 1 ? ' was' : 's were'
+      } ignored.`,
+    )
+  }
+  if (applied.experienceChanged) {
+    notes.push(
+      'New experience lines were appended without independent verification. Review them before exporting; existing bullets were not edited.',
+    )
+  }
+  if (applied.fallbackExperienceAdded) {
+    notes.push(
+      'One appended line was generated directly from the posting’s highest-priority unmatched requirements so those terms appear in experience.',
     )
   }
   notes.push(
-    'Only the summary was model-edited. Skills were updated locally for this posting; experience, bullets, projects, education, certifications, headline, contact fields, and template were left untouched.',
+    applied.experienceChanged
+      ? 'The summary and new experience lines were model-edited. Skills were updated locally for this posting; existing bullets, projects, education, certifications, headline, contact fields, and template were left untouched.'
+      : 'Only the summary was model-edited. Skills were updated locally for this posting; experience, bullets, projects, education, certifications, headline, contact fields, and template were left untouched.',
   )
   if (baseline.jobDescription.length > MODEL_JD_CHARS) {
     notes.push(
@@ -223,6 +325,8 @@ export async function tailorResume({
       backed: after.keywords.backed ?? 0,
     },
     matchedSupported,
+    experienceAdded: applied.addedExperienceBullets,
+    experienceRoleId: applied.experienceRoleId,
     changes,
     notes,
     source: 'llm',
@@ -237,6 +341,8 @@ export async function tailorResume({
       rewritesApplied: 0,
       rewritesRejected: 0,
       summaryChanged: modelSummaryChanged,
+      experienceAdditions: applied.addedExperienceBullets.length,
+      fallbackExperienceLine: applied.fallbackExperienceAdded === true,
     },
   }
 }

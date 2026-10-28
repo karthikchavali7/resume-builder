@@ -132,15 +132,40 @@ export default function App() {
   const applyOptimized = (optimization) => {
     if (!optimization?.optimizedResume) return
 
-    // Tailoring is intentionally limited to these two fields. Merge them onto
-    // the current resume so even an unexpected server/model result cannot
-    // alter jobs, bullets, projects, certifications, or layout.
+    // Tailoring is intentionally limited to summary, skills, and append-only
+    // experience lines. Merge them onto the current resume so even an
+    // unexpected server/model result cannot alter existing jobs, bullets,
+    // projects, certifications, or layout.
     const optimized = optimization.optimizedResume
+    const currentExperience = resume.experience ?? []
+    const optimizedExperience = optimized.experience ?? []
+    const experience = currentExperience.map((role) => {
+      const nextRole = optimizedExperience.find((entry) => entry.id === role.id)
+      if (!nextRole || !Array.isArray(nextRole.bullets)) return role
+
+      const currentBullets = role.bullets ?? []
+      const nextBullets = nextRole.bullets
+      const samePrefix =
+        nextBullets.length >= currentBullets.length &&
+        currentBullets.every(
+          (bullet, index) =>
+            String(bullet).replace(/\s+/g, ' ').trim() ===
+            String(nextBullets[index] ?? '').replace(/\s+/g, ' ').trim(),
+        )
+
+      if (!samePrefix || nextBullets.length === currentBullets.length) return role
+      return {
+        ...role,
+        bullets: [...currentBullets, ...nextBullets.slice(currentBullets.length)],
+      }
+    })
+
     const tailoredResume = {
       ...resume,
       summary:
         typeof optimized.summary === 'string' ? optimized.summary : resume.summary,
       skills: Array.isArray(optimized.skills) ? optimized.skills : resume.skills,
+      experience,
     }
 
     setSnapshot({ resume, templateId, source: 'optimize' })
@@ -167,6 +192,16 @@ export default function App() {
     setToast({
       message: `Resume tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote} · shown in the editor and preview`,
       undo: true,
+    })
+  }
+
+  const handleNoChanges = (message) => {
+    setActiveTool(null)
+    scrollPreviewToTop()
+    setToast({
+      message:
+        message ||
+        'No changes were needed — the current resume already covers this posting.',
     })
   }
 
@@ -256,6 +291,7 @@ export default function App() {
         jobDescription={jobDescription}
         onJobDescriptionChange={handleJobDescriptionChange}
         onApplyOptimized={applyOptimized}
+        onNoChanges={handleNoChanges}
         onUndo={handleUndo}
         canUndo={Boolean(snapshot)}
         onViewAts={() => setActiveTool('ats')}

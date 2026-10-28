@@ -144,6 +144,7 @@ function validateTailorPayload(body) {
         ? body.templateId.trim()
         : 'modern',
     includeUnsupportedSkills: body.includeUnsupportedSkills === true,
+    includeExperienceAdditions: body.includeExperienceAdditions === true,
   }
 }
 
@@ -162,6 +163,7 @@ function healthPayload(config) {
       localFallback: true,
       factCheckedRewrites: false,
       unsupportedSkillAdditions: true,
+      experienceAdditions: true,
       structuredContactFieldsOmitted: true,
       freeTextContactDetailsScrubbed: false,
       authRequired: config.auth.enabled,

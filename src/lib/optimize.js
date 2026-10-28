@@ -564,6 +564,7 @@ export function optimizeResumeForJob({
   jobDescription,
   templateId,
   includeUnsupportedSkills = false,
+  includeExperienceAdditions = false,
 }) {
   const jd = String(jobDescription ?? '').trim()
   if (wordCount(jd) < 15) {
@@ -697,6 +698,7 @@ export function optimizeResumeForJob({
     changes,
     notes,
     templateChanged: false,
+    includeExperienceAdditions: Boolean(includeExperienceAdditions),
     coverage: {
       matched: after.keywords.terms.filter((entry) => entry.matched).length,
       total: after.keywords.terms.length,
