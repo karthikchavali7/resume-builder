@@ -95,6 +95,12 @@ export default function App() {
     })
   }
 
+  const scrollPreviewToTop = () => {
+    requestAnimationFrame(() => {
+      previewScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    })
+  }
+
   const handleExport = async () => {
     try {
       await downloadResumePdf(resume)
@@ -115,15 +121,11 @@ export default function App() {
     const ok = await handleExport()
     if (!ok) return
 
-    // Reveal the tailored resume in the main editor/preview after the download
-    // finishes, instead of leaving it hidden behind the agent drawer.
     setActiveTool(null)
+    scrollPreviewToTop()
     setToast({
-      message: 'PDF downloaded. The tailored resume is now shown in the editor and preview.',
+      message: 'PDF downloaded. The tailored resume is shown in the editor and preview.',
       undo: true,
-    })
-    requestAnimationFrame(() => {
-      previewScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
     })
   }
 
@@ -148,6 +150,12 @@ export default function App() {
       templateId,
     }))
 
+    // Close the agent panel as soon as the resume is tailored so the result is
+    // visible in the main editor/preview. Downloading is a separate action from
+    // the top bar.
+    setActiveTool(null)
+    scrollPreviewToTop()
+
     const gapCount = optimization.gaps.length
     const priorityCount = optimization.priorityGaps?.length ?? 0
     const priorityNote =
@@ -157,7 +165,7 @@ export default function App() {
       : ''
     const sourceNote = optimization.source === 'llm' ? ' · model-polished' : ''
     setToast({
-      message: `Summary and skills tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote}`,
+      message: `Resume tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote} · shown in the editor and preview`,
       undo: true,
     })
   }
