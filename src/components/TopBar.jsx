@@ -6,6 +6,7 @@ import {
   Loader2,
   RotateCcw,
   Sparkles,
+  Undo2,
   Upload,
   Zap,
 } from 'lucide-react'
@@ -46,6 +47,8 @@ export default function TopBar({
   onOpenAts,
   onOpenImport,
   onOpenOptimize,
+  canUndo,
+  onUndo,
 }) {
   return (
     <header className="no-print z-20 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/[0.08] bg-[#070c16]/95 px-4 py-2.5 backdrop-blur lg:px-6">
@@ -93,6 +96,18 @@ export default function TopBar({
 
       <div className="ml-auto flex items-center gap-1.5">
         <SaveBadge status={saveStatus} />
+        {canUndo && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onUndo}
+            aria-label="Undo the last resume change"
+            title="Restore the resume from before the last optimization or import"
+          >
+            <Undo2 size={14} />
+            <span className="hidden sm:inline">Undo</span>
+          </Button>
+        )}
         <Button
           variant="optimize"
           size="sm"

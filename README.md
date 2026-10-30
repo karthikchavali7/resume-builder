@@ -59,7 +59,8 @@ The app chrome is dark; the resume sheet and exported PDF stay white and print-r
   the selected template stay unchanged. The result is applied immediately and the agent
   drawer closes so the tailored sheet is visible in the main preview; use the top-bar
   **Download PDF** action when you are ready to export. PDF download, an ATS re-check, and
-  one-click undo remain available.
+  one-click undo remain available; a persistent **Undo** button in the top bar restores the
+  previous resume after an optimization or import.
 - **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
   along with any fallback notice. You always know which path produced the result.
 - **Zoom controls** for the preview (50%–125%).
@@ -264,8 +265,9 @@ sanitized, and the configured key is redacted if a provider echoes it.
 5. Reopen **AI resume agent** to review the before/after score, source badge, changes,
    warnings, and remaining gaps if needed.
 6. Click **Download PDF** in the top bar to generate and download the tailored resume file.
-7. Use **Undo** in the result card or toast to restore the resume and template from
-   immediately before the run.
+7. Use **Undo** in the top bar, the result card, or the toast to restore the resume and
+   template from immediately before the run. The top-bar control stays available until the
+   next change, so the previous resume is always one click away.
 
 The drawer checks `GET /api/health` when it opens. If the backend is offline or has no model
 configured, it runs the local agent directly in the browser and never sends the resume to

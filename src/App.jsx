@@ -217,7 +217,9 @@ export default function App() {
     setActiveTool(null)
     setToast({
       message:
-        previous.source === 'import' ? 'Reverted imported resume' : 'Reverted optimization',
+        previous.source === 'import'
+          ? 'Reverted imported resume'
+          : 'Previous resume restored',
     })
   }
 
@@ -235,6 +237,8 @@ export default function App() {
         onOpenAts={() => setActiveTool('ats')}
         onOpenImport={() => setActiveTool('import')}
         onOpenOptimize={() => setActiveTool('optimize')}
+        canUndo={Boolean(snapshot)}
+        onUndo={handleUndo}
       />
 
       <div className="app-body flex min-h-0 flex-1 flex-col lg:flex-row">
