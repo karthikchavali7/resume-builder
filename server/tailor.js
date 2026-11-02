@@ -1,10 +1,10 @@
 import { analyzeResume } from '../src/lib/ats.js'
 import { termInText } from '../src/lib/jd.js'
-import { optimizeResumeForJob } from '../src/lib/optimize.js'
+import { optimizeResumeForAts, optimizeResumeForJob } from '../src/lib/optimize.js'
 import { parseModelJson } from './json.js'
 import { requestChatCompletion } from './llm.js'
-import { buildMessages, MODEL_JD_CHARS } from './prompt.js'
-import { applyModelPlan } from './validate.js'
+import { buildMessages, buildResumeMessages, MODEL_JD_CHARS } from './prompt.js'
+import { applyModelPlan, applyResumePlan } from './validate.js'
 
 const normalize = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
 
@@ -95,14 +95,167 @@ function ensureTargetExperienceLine({ baseline, applied }) {
   return applied
 }
 
+async function optimizeResumeOnly({ resume, templateId, config, signal }) {
+  let baseline
+  try {
+    baseline = optimizeResumeForAts({ resume, templateId })
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.status) error.status = 400
+    throw error
+  }
+
+  if (!config.llm.configured) {
+    return localResult(baseline, { configured: false })
+  }
+
+  const messages = buildResumeMessages({
+    resume,
+    analysis: baseline.before,
+  })
+
+  let response
+  try {
+    response = await requestChatCompletion({ llm: config.llm, messages, signal })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    const reason = shortError(error, config.llm.apiKey)
+    return localResult(baseline, {
+      attempted: true,
+      reason: `The model request failed: ${reason} The local pass was applied instead.`,
+      warnings: [reason],
+    })
+  }
+
+  let candidate
+  try {
+    candidate = parseModelJson(response.content)
+  } catch (error) {
+    return localResult(baseline, {
+      attempted: true,
+      reason: 'The model returned a response that was not valid JSON, so the local result was kept.',
+      warnings: [shortError(error, config.llm.apiKey)],
+    })
+  }
+
+  let applied
+  try {
+    applied = applyResumePlan({ baseline, candidate })
+  } catch (error) {
+    return localResult(baseline, {
+      attempted: true,
+      reason: 'The model response could not be validated, so the local result was kept.',
+      warnings: [shortError(error, config.llm.apiKey)],
+    })
+  }
+
+  if (!applied.summaryChanged && applied.bulletsRewritten === 0) {
+    return localResult(baseline, {
+      attempted: true,
+      reason:
+        'The model returned no usable resume-only changes, so the local result was kept.',
+      warnings: applied.warnings,
+    })
+  }
+
+  const updatedResume = applied.resume
+  const after = analyzeResume(updatedResume, '', templateId)
+  if (after.score < baseline.scoreAfter) {
+    return localResult(baseline, {
+      attempted: true,
+      reason: `The model wording reduced the local ATS score from ${baseline.scoreAfter} to ${after.score}, so the local version was kept.`,
+      warnings: applied.warnings,
+    })
+  }
+
+  const summaryBefore = String(resume.summary ?? '').trim()
+  const summaryAfter = String(updatedResume.summary ?? '').trim()
+  const finalSummaryChanged = normalize(summaryBefore) !== normalize(summaryAfter)
+
+  const changes = []
+  if (finalSummaryChanged) {
+    changes.push({
+      id: 'summary',
+      label: applied.summaryChanged
+        ? baseline.summary.changed
+          ? 'Summary strengthened'
+          : 'Summary rewritten'
+        : 'Summary added',
+      detail: applied.summaryChanged
+        ? baseline.summary.changed
+          ? 'Built from existing facts, then tightened for ATS readability.'
+          : 'Tightened for ATS readability without adding facts.'
+        : 'Built from the title, skills, and experience already in your resume.',
+    })
+  }
+  if (applied.bulletsRewritten > 0) {
+    changes.push({
+      id: 'bullets',
+      label: `${applied.bulletsRewritten} experience bullet${
+        applied.bulletsRewritten === 1 ? '' : 's'
+      } improved`,
+      detail: 'Rewritten in place for stronger action verbs and clearer ATS-readable impact.',
+    })
+  }
+
+  const notes = [
+    'No job description was used. Only the existing summary and experience bullets were rewritten; the model was instructed not to add new facts.',
+  ]
+  if (applied.bulletsRewritten > 0) {
+    notes.push(
+      `${applied.bulletsRewritten} existing bullet${
+        applied.bulletsRewritten === 1 ? ' was' : 's were'
+      } rewritten in place. Review the wording before exporting.`,
+    )
+  }
+  notes.push(
+    'Employers, roles, bullet counts and order, projects, skills, education, certifications, contact details, headline, and template were left untouched.',
+  )
+
+  return {
+    ...baseline,
+    optimizedResume: updatedResume,
+    after,
+    summary: {
+      before: summaryBefore,
+      after: summaryAfter,
+      addedTerms: [],
+      changed: finalSummaryChanged,
+    },
+    changes,
+    notes,
+    bulletsRewritten: applied.bulletsRewritten,
+    bulletChanges: applied.bulletChanges,
+    scoreAfter: after.score,
+    delta: after.score - baseline.scoreBefore,
+    source: 'llm',
+    model: response.model || config.llm.model,
+    fallbackReason: null,
+    warnings: applied.warnings,
+    llm: {
+      attempted: true,
+      configured: true,
+      reason: null,
+      model: response.model || config.llm.model,
+      summaryChanged: applied.summaryChanged,
+      bulletsRewritten: applied.bulletsRewritten,
+      rewritesRejected: applied.ignoredRewrites,
+    },
+  }
+}
+
 /**
  * Runs the deterministic agent first, then optionally asks a configured
  * OpenAI-compatible model to polish the summary and append job-aligned
  * experience lines when enabled. Model output is applied directly; the local
  * result remains the fallback for failures. Existing experience bullets,
  * projects, certifications, and layout are never changed.
+ *
+ * `mode: 'resume'` is the separate no-job-description path. It improves ATS
+ * readability from the resume alone and may rewrite existing bullets in place,
+ * but never adds roles, bullets, skills, or facts.
  */
 export async function tailorResume({
+  mode = 'job',
   resume,
   jobDescription,
   templateId,
@@ -111,6 +264,10 @@ export async function tailorResume({
   config,
   signal,
 }) {
+  if (mode === 'resume') {
+    return optimizeResumeOnly({ resume, templateId, config, signal })
+  }
+
   let baseline
   try {
     baseline = optimizeResumeForJob({

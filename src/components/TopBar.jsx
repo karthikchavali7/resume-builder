@@ -8,6 +8,7 @@ import {
   Sparkles,
   Undo2,
   Upload,
+  WandSparkles,
   Zap,
 } from 'lucide-react'
 import AccentPicker from './AccentPicker'
@@ -47,6 +48,7 @@ export default function TopBar({
   onOpenAts,
   onOpenImport,
   onOpenOptimize,
+  onOpenQuickOptimize,
   canUndo,
   onUndo,
 }) {
@@ -108,6 +110,16 @@ export default function TopBar({
             <span className="hidden sm:inline">Undo</span>
           </Button>
         )}
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onOpenQuickOptimize}
+          aria-label="Optimize resume without a job description"
+          title="Improve ATS readability from your current resume — no job description needed"
+        >
+          <WandSparkles size={14} />
+          <span className="hidden xl:inline">Optimize</span>
+        </Button>
         <Button
           variant="optimize"
           size="sm"

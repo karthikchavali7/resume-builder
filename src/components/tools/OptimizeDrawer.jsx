@@ -20,7 +20,7 @@ import {
 import Drawer from '../Drawer'
 import { Button, Textarea } from '../ui'
 import { checkAgentBackend, requestModelTailoring } from '../../lib/api'
-import { optimizeResumeForJob } from '../../lib/optimize'
+import { optimizeResumeForAts, optimizeResumeForJob } from '../../lib/optimize'
 import { getTemplate } from '../../lib/templates'
 import { cn } from '../../lib/utils'
 
@@ -28,6 +28,7 @@ const CHANGE_ICONS = {
   summary: FileText,
   skills: Tags,
   experience: Briefcase,
+  bullets: Briefcase,
   model: Sparkles,
 }
 
@@ -48,12 +49,15 @@ function Stat({ value, label }) {
 
 function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
   const applied = result.changes.length > 0
-  const weighted = Math.round((result.coverage.weighted ?? 0) * 100)
+  const isResumeMode = result.mode === 'resume'
+  const coverage = result.coverage ?? {}
+  const weighted = Math.round((coverage.weighted ?? 0) * 100)
   const previousTemplate = getTemplate(result.previousTemplateId)
   const nextTemplate = getTemplate(result.templateId)
-  const gapCount = result.gaps.length
+  const gapCount = result.gaps?.length ?? 0
   const priorityCount = result.priorityGaps?.length ?? 0
   const unsupportedAddedCount = result.unsupportedSkillsAdded?.length ?? 0
+  const summaryChanged = result.summary?.changed === true
   const priorityNote =
     priorityCount > 0 && priorityCount < gapCount ? ` (${priorityCount} high priority)` : ''
 
@@ -63,7 +67,7 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-indigo-300">
-              Projected ATS match
+              {isResumeMode ? 'Projected ATS score' : 'Projected ATS match'}
             </p>
             <span
               className={cn(
@@ -78,8 +82,12 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
             <span
               title={
                 result.source === 'llm'
-                  ? `Summary polished by ${result.model || 'the configured model'}`
-                  : 'Evidence-bound optimization ran locally'
+                  ? `${
+                      isResumeMode ? 'Summary and bullets' : 'Summary'
+                    } polished by ${result.model || 'the configured model'}`
+                  : isResumeMode
+                    ? 'Resume-only optimization ran locally'
+                    : 'Evidence-bound optimization ran locally'
               }
               className={cn(
                 'rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold',
@@ -111,9 +119,11 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
             </span>
           </div>
           <p className="mt-1 text-[10.5px] leading-relaxed text-slate-400">
-            {result.scoreBefore} · {previousTemplate.name}
+            {result.scoreBefore} before · {previousTemplate.name}
             {result.templateChanged ? ` → ${nextTemplate.name}` : ` · ${nextTemplate.name}`}{' '}
-            · targeted at “{result.plan.title || 'this role'}”
+            {isResumeMode
+              ? '· resume-only pass'
+              : `· targeted at “${result.plan?.title || 'this role'}”`}
           </p>
         </div>
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-400/15 text-indigo-200">
@@ -121,46 +131,66 @@ function ScoreCard({ result, onDownload, onViewAts, onUndo, canUndo }) {
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Stat
-          value={`${result.coverage.matched}/${result.coverage.total}`}
-          label="requirements"
-        />
-        <Stat value={result.coverage.backed} label="in work history" />
-        <Stat value={priorityCount} label="priority gaps" />
-      </div>
+      {isResumeMode ? (
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <Stat value={result.scoreBefore} label="before" />
+          <Stat value={result.scoreAfter} label="after" />
+          <Stat value={result.bulletsRewritten ?? 0} label="bullets improved" />
+        </div>
+      ) : (
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <Stat value={`${coverage.matched ?? 0}/${coverage.total ?? 0}`} label="requirements" />
+          <Stat value={coverage.backed ?? 0} label="in work history" />
+          <Stat value={priorityCount} label="priority gaps" />
+        </div>
+      )}
 
-      <div className="mt-3">
-        <div className="flex items-center justify-between text-[10px] text-slate-400">
-          <span>Weighted keyword coverage</span>
-          <span className="tabular-nums">{weighted}%</span>
-        </div>
-        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
-          <div
-            className="h-full rounded-full bg-indigo-400 transition-all duration-500"
-            style={{ width: `${weighted}%` }}
-          />
-        </div>
-        <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-          {result.supportedTotal > 0
-            ? `${result.matchedSupported}/${result.supportedTotal} supported requirements are represented.`
-            : 'No requirements are supported by your resume.'}
-          {gapCount > 0 ? (
-            <>
-              {' '}
-              {gapCount} requirement{gapCount === 1 ? '' : 's'}{' '}
-              {gapCount === 1 ? 'has' : 'have'} no evidence{priorityNote}, so{' '}
-              {gapCount === 1 ? 'it honestly caps' : 'they honestly cap'} the score.
-            </>
-          ) : unsupportedAddedCount > 0 ? (
-            ` ${unsupportedAddedCount} requirement${
-              unsupportedAddedCount === 1 ? ' was' : 's were'
-            } added to Skills without resume evidence. Review before exporting.`
-          ) : (
-            ' No unsupported requirements were found.'
-          )}
+      {isResumeMode ? (
+        <p className="mt-3 rounded-lg bg-black/20 px-2.5 py-2 text-[10px] leading-relaxed text-slate-400">
+          No job description was used. The score is based on contact details, summary, experience,
+          skills, education, and ATS-safe formatting. This pass cannot add missing facts or
+          requirements, so the score is honest about what is already in your resume.
         </p>
-      </div>
+      ) : (
+        <div className="mt-3">
+          <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Weighted keyword coverage</span>
+            <span className="tabular-nums">{weighted}%</span>
+          </div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-indigo-400 transition-all duration-500"
+              style={{ width: `${weighted}%` }}
+            />
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+            {result.supportedTotal > 0
+              ? `${result.matchedSupported}/${result.supportedTotal} supported requirements are represented.`
+              : 'No requirements are supported by your resume.'}
+            {gapCount > 0 ? (
+              <>
+                {' '}
+                {gapCount} requirement{gapCount === 1 ? '' : 's'}{' '}
+                {gapCount === 1 ? 'has' : 'have'} no evidence{priorityNote}, so{' '}
+                {gapCount === 1 ? 'it honestly caps' : 'they honestly cap'} the score.
+              </>
+            ) : unsupportedAddedCount > 0 ? (
+              ` ${unsupportedAddedCount} requirement${
+                unsupportedAddedCount === 1 ? ' was' : 's were'
+              } added to Skills without resume evidence. Review before exporting.`
+            ) : (
+              ' No unsupported requirements were found.'
+            )}
+          </p>
+        </div>
+      )}
+
+      {isResumeMode && summaryChanged && (
+        <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+          Your summary was rewritten from facts already in the resume. Existing bullet count and
+          order were preserved.
+        </p>
+      )}
 
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" className="flex-1" onClick={onDownload}>
@@ -204,7 +234,9 @@ export default function OptimizeDrawer({
   canUndo,
   onViewAts,
   onDownload,
+  initialMode = 'job',
 }) {
+  const [mode, setMode] = useState(initialMode)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -222,6 +254,7 @@ export default function OptimizeDrawer({
   const abortRef = useRef(null)
   const busyRef = useRef(false)
   const latestRef = useRef({
+    mode,
     resume,
     jobDescription,
     templateId,
@@ -231,13 +264,14 @@ export default function OptimizeDrawer({
 
   useEffect(() => {
     latestRef.current = {
+      mode,
       resume,
       jobDescription,
       templateId,
       addMissingSkills,
       addExperienceLines,
     }
-  }, [resume, jobDescription, templateId, addMissingSkills, addExperienceLines])
+  }, [mode, resume, jobDescription, templateId, addMissingSkills, addExperienceLines])
 
   useEffect(() => {
     if (!open) {
@@ -249,9 +283,10 @@ export default function OptimizeDrawer({
       return
     }
 
+    setMode(initialMode)
     setError('')
     setNotice('')
-  }, [open])
+  }, [open, initialMode])
 
   useEffect(() => {
     if (!open) return undefined
@@ -276,7 +311,8 @@ export default function OptimizeDrawer({
 
   const activeResult =
     result &&
-    jobDescription.trim() === result.jobDescription &&
+    (result.mode ?? 'job') === mode &&
+    (mode === 'resume' || jobDescription.trim() === result.jobDescription) &&
     templateId === result.templateId &&
     JSON.stringify(resume) === JSON.stringify(result.optimizedResume)
       ? result
@@ -292,21 +328,26 @@ export default function OptimizeDrawer({
     setError('')
     setNotice('')
 
+    const resumeOnly = mode === 'resume'
     let localOutcome
     try {
-      localOutcome = optimizeResumeForJob({
-        resume,
-        jobDescription,
-        templateId,
-        includeUnsupportedSkills: addMissingSkills,
-        includeExperienceAdditions: addExperienceLines,
-      })
+      localOutcome = resumeOnly
+        ? optimizeResumeForAts({ resume, templateId })
+        : optimizeResumeForJob({
+            resume,
+            jobDescription,
+            templateId,
+            includeUnsupportedSkills: addMissingSkills,
+            includeExperienceAdditions: addExperienceLines,
+          })
     } catch (cause) {
       setResult(null)
       setError(
         cause instanceof Error
           ? cause.message
-          : 'Could not optimize this job description. Try pasting the full posting.',
+          : resumeOnly
+            ? 'Could not optimize this resume.'
+            : 'Could not optimize this job description. Try pasting the full posting.',
       )
       return
     }
@@ -315,7 +356,12 @@ export default function OptimizeDrawer({
     if (!useModel) {
       setResult(localOutcome)
       if (localOutcome.changes.length > 0) onApplyOptimized(localOutcome)
-      else onNoChanges?.('No changes were needed — your resume already covers this posting.')
+      else
+        onNoChanges?.(
+          resumeOnly
+            ? 'No safe local changes were found. The local pass can only fill a missing summary; connect a model backend to rewrite the summary and existing bullets.'
+            : 'No changes were needed — your resume already covers this posting.',
+        )
       return
     }
 
@@ -332,11 +378,12 @@ export default function OptimizeDrawer({
 
     try {
       const remote = await requestModelTailoring({
+        mode: resumeOnly ? 'resume' : 'job',
         resume,
-        jobDescription,
+        jobDescription: resumeOnly ? '' : jobDescription,
         templateId,
-        includeUnsupportedSkills: addMissingSkills,
-        includeExperienceAdditions: addExperienceLines,
+        includeUnsupportedSkills: !resumeOnly && addMissingSkills,
+        includeExperienceAdditions: !resumeOnly && addExperienceLines,
         signal: controller.signal,
         timeoutMs,
       })
@@ -344,14 +391,15 @@ export default function OptimizeDrawer({
 
       const latest = latestRef.current
       if (
-        latest.jobDescription !== jobDescription ||
+        latest.mode !== mode ||
         latest.templateId !== templateId ||
-        latest.addMissingSkills !== addMissingSkills ||
-        latest.addExperienceLines !== addExperienceLines ||
+        (!resumeOnly && latest.jobDescription !== jobDescription) ||
+        (!resumeOnly && latest.addMissingSkills !== addMissingSkills) ||
+        (!resumeOnly && latest.addExperienceLines !== addExperienceLines) ||
         JSON.stringify(latest.resume) !== JSON.stringify(resume)
       ) {
         setNotice(
-          'Your resume or job description changed while the model was working. Run the optimization again to apply the latest version.',
+          'Your resume or settings changed while the model was working. Run the optimization again to apply the latest version.',
         )
         return
       }
@@ -361,7 +409,9 @@ export default function OptimizeDrawer({
       else
         onNoChanges?.(
           remote.fallbackReason ??
-            'No changes were needed — your resume already covers this posting.',
+            (resumeOnly
+              ? 'No automatic improvements were found — your resume already scores well on the no-job-description ATS check.'
+              : 'No changes were needed — your resume already covers this posting.'),
         )
 
       if (remote.source === 'local' && remote.fallbackReason) {
@@ -375,15 +425,20 @@ export default function OptimizeDrawer({
       if (localOutcome.changes.length > 0) onApplyOptimized(localOutcome)
       else
         onNoChanges?.(
-          `The model backend could not be used, so the local agent was applied. ${
-            localOutcome.fallbackReason ??
-            'No additional changes were needed for this posting.'
-          }`,
+          resumeOnly
+            ? `The model backend could not be used, so the local resume pass was applied. ${
+                localOutcome.fallbackReason ??
+                'No safe local changes were available.'
+              }`
+            : `The model backend could not be used, so the local agent was applied. ${
+                localOutcome.fallbackReason ??
+                'No additional changes were needed for this posting.'
+              }`,
         )
       setNotice(
-        `The model backend could not be used, so the local agent was applied. ${
-          cause instanceof Error ? cause.message : 'The request failed.'
-        }`,
+        `The model backend could not be used, so the local ${
+          resumeOnly ? 'resume pass' : 'agent'
+        } was applied. ${cause instanceof Error ? cause.message : 'The request failed.'}`,
       )
     } finally {
       if (requestRef.current === requestId) {
@@ -401,6 +456,7 @@ export default function OptimizeDrawer({
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
+  const resumeOnly = mode === 'resume'
   const applied = Boolean(activeResult && activeResult.changes.length > 0)
   const gapDetails =
     activeResult?.gapDetails ??
@@ -421,48 +477,142 @@ export default function OptimizeDrawer({
     backend.status === 'ready' && backend.reachable && !backend.configured
   const modelName = trimModelName(backend.model)
   const subtitle = modelConnected
-    ? `Model configured (${modelName}). The browser sends your full resume and posting to this app's server; the server sends the configured model a copy with structured contact fields omitted. The API key stays server-side.`
+    ? resumeOnly
+      ? `Model configured (${modelName}). The browser sends your full resume to this app's server; the server sends the configured model a copy with structured contact fields omitted. No job description is needed.`
+      : `Model configured (${modelName}). The browser sends your full resume and posting to this app's server; the server sends the configured model a copy with structured contact fields omitted. The API key stays server-side.`
     : backendReachableUnconfigured
-      ? 'The model backend is reachable but not configured. The local agent runs in your browser; add a model to .env to enable model-written wording.'
-      : 'Built-in local agent. Paste a job description and it optimizes and tailors the resume in your browser — no upload, no API key, no external AI service.'
+      ? resumeOnly
+        ? 'The model backend is reachable but not configured. The local pass can only fill a missing summary; add a model to .env for summary and bullet rewrites.'
+        : 'The model backend is reachable but not configured. The local agent runs in your browser; add a model to .env to enable model-written wording.'
+      : resumeOnly
+        ? 'Built-in local ATS pass. It improves ATS readability without a job description; a model backend enables summary and existing-bullet rewrites.'
+        : 'Built-in local agent. Paste a job description and it optimizes and tailors the resume in your browser — no upload, no API key, no external AI service.'
   const textareaHint = modelConnected
     ? 'Your full resume and this posting are sent to the app server. The server sends the model a copy with structured contact fields omitted; the API key stays server-side.'
     : 'More detail gives a better match. Nothing is sent anywhere; matching runs in this browser.'
   const honestyNote = modelConnected
-    ? 'Applies immediately and is undoable. The model may polish the summary and append new experience lines when enabled; existing bullets are never edited. Skills can include job-description terms. Review before exporting.'
-    : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, existing bullets, projects, certifications, headline, and template stay unchanged.'
+    ? resumeOnly
+      ? 'Applies immediately and is undoable. Only the summary and existing experience bullets are rewritten. No jobs, bullets, skills, metrics, dates, or facts are added; roles and bullet counts stay the same. Review before exporting.'
+      : 'Applies immediately and is undoable. The model may polish the summary and append new experience lines when enabled; existing bullets are never edited. Skills can include job-description terms. Review before exporting.'
+    : resumeOnly
+      ? 'Applies immediately and is undoable. The local pass can only fill a missing summary. It never adds jobs, bullets, skills, metrics, or facts.'
+      : 'Applies immediately and is undoable. Only your summary and skills are tailored; jobs, existing bullets, projects, certifications, headline, and template stay unchanged.'
 
   return (
-    <Drawer open={open} onClose={onClose} title="AI resume agent" subtitle={subtitle} icon={Zap}>
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={resumeOnly ? 'Optimize resume' : 'AI resume agent'}
+      subtitle={subtitle}
+      icon={Zap}
+    >
       {!activeResult ? (
         <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/20 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (busy) return
+                setMode('resume')
+                setError('')
+                setNotice('')
+              }}
+              disabled={busy}
+              aria-pressed={resumeOnly}
+              className={cn(
+                'rounded-lg px-2 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60',
+                resumeOnly
+                  ? 'bg-indigo-500/20 text-white shadow-sm'
+                  : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200',
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                <Gauge size={12} />
+                Optimize resume
+              </span>
+              <span className="mt-0.5 block text-[9px] text-slate-500">
+                No job description
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (busy) return
+                setMode('job')
+                setError('')
+                setNotice('')
+              }}
+              disabled={busy}
+              aria-pressed={!resumeOnly}
+              className={cn(
+                'rounded-lg px-2 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60',
+                !resumeOnly
+                  ? 'bg-indigo-500/20 text-white shadow-sm'
+                  : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200',
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                <Briefcase size={12} />
+                Tailor to job
+              </span>
+              <span className="mt-0.5 block text-[9px] text-slate-500">
+                Paste a posting
+              </span>
+            </button>
+          </div>
+
           <div className="rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] p-3">
             <p className="flex items-center gap-1.5 text-[11.5px] font-semibold text-indigo-100">
               <Sparkles size={13} />
-              What the agent does
+              {resumeOnly ? 'What quick optimize does' : 'What the agent does'}
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] leading-relaxed text-slate-400">
-              <span className="flex items-start gap-1.5">
-                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Rewrites your summary for the target role.
-              </span>
-              <span className="flex items-start gap-1.5">
-                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Adds job requirements to your skills, including gaps when enabled.
-              </span>
-              <span className="flex items-start gap-1.5">
-                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Keeps existing jobs, bullets, projects, certifications, and dates unchanged.
-              </span>
-              <span className="flex items-start gap-1.5">
-                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Can append job-description lines to your latest role when enabled.
-              </span>
-              <span className="flex items-start gap-1.5">
-                <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
-                Leaves your headline, contact details, and template untouched.
-              </span>
-            </div>
+            {resumeOnly ? (
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] leading-relaxed text-slate-400">
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Rewrites your summary and existing experience bullets.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Keeps the same roles, bullet counts, and bullet order.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Adds no new jobs, skills, metrics, tools, dates, or claims.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Strengthens action verbs and tightens weak or wordy phrasing.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Leaves projects, education, certifications, headline, contact, and template untouched.
+                </span>
+              </div>
+            ) : (
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] leading-relaxed text-slate-400">
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Rewrites your summary for the target role.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Adds job requirements to your skills, including gaps when enabled.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Keeps existing jobs, bullets, projects, certifications, and dates unchanged.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Can append job-description lines to your latest role when enabled.
+                </span>
+                <span className="flex items-start gap-1.5">
+                  <Check size={11} className="mt-0.5 shrink-0 text-emerald-400" />
+                  Leaves your headline, contact details, and template untouched.
+                </span>
+              </div>
+            )}
           </div>
 
           <div
@@ -491,86 +641,105 @@ export default function OptimizeDrawer({
                   ? 'Checking model backend…'
                   : modelConnected
                     ? 'Model configured'
-                    : 'Local agent'}
+                    : resumeOnly
+                      ? 'Local ATS pass'
+                      : 'Local agent'}
               </strong>
               {' · '}
               {backendChecking
-                ? 'The local agent works even if the server is offline.'
+                ? 'The local pass works even if the server is offline.'
                 : modelConnected
-                  ? `The summary and optional experience lines are written by ${modelName}. Structured contact fields are omitted from the prompt.`
+                  ? resumeOnly
+                    ? `The summary and existing bullets are rewritten by ${modelName}. Structured contact fields are omitted from the prompt.`
+                    : `The summary and optional experience lines are written by ${modelName}. Structured contact fields are omitted from the prompt.`
                   : backendReachableUnconfigured
                     ? backend.reason ||
                       'The server is running but no model is configured. Add LLM_MODEL and, for remote providers, LLM_API_KEY to .env.'
-                    : 'Everything runs in this browser; no resume text leaves this device.'}
+                    : resumeOnly
+                      ? 'The local pass can fill a missing summary; a model backend is needed for summary and bullet rewrites. No resume text leaves this device.'
+                      : 'Everything runs in this browser; no resume text leaves this device.'}
             </span>
           </div>
 
-          <Textarea
-            ref={textareaRef}
-            label="Job description"
-            rows={9}
-            value={jobDescription}
-            onChange={(event) => onJobDescriptionChange(event.target.value)}
-            placeholder="Paste the full posting here — title, required qualifications, preferred skills, and responsibilities."
-            hint={textareaHint}
-            disabled={busy}
-          />
+          {!resumeOnly && (
+            <>
+              <Textarea
+                ref={textareaRef}
+                label="Job description"
+                rows={9}
+                value={jobDescription}
+                onChange={(event) => onJobDescriptionChange(event.target.value)}
+                placeholder="Paste the full posting here — title, required qualifications, preferred skills, and responsibilities."
+                hint={textareaHint}
+                disabled={busy}
+              />
 
-          <label
-            className={cn(
-              'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
-              addMissingSkills
-                ? 'border-indigo-400/25 bg-indigo-500/[0.07] text-slate-300'
-                : 'border-white/10 bg-white/[0.025] text-slate-400',
-              busy && 'cursor-not-allowed opacity-60',
-            )}
-          >
-            <input
-              type="checkbox"
-              checked={addMissingSkills}
-              onChange={(event) => setAddMissingSkills(event.target.checked)}
-              disabled={busy}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-indigo-500"
-            />
-            <span>
-              <span className="block font-semibold text-slate-200">
-                Add missing job requirements to Skills
-              </span>
-              Adds the posting&apos;s requirement terms even when they are not found in your
-              resume. Review the result before exporting.
-            </span>
-          </label>
+              <label
+                className={cn(
+                  'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
+                  addMissingSkills
+                    ? 'border-indigo-400/25 bg-indigo-500/[0.07] text-slate-300'
+                    : 'border-white/10 bg-white/[0.025] text-slate-400',
+                  busy && 'cursor-not-allowed opacity-60',
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={addMissingSkills}
+                  onChange={(event) => setAddMissingSkills(event.target.checked)}
+                  disabled={busy}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-indigo-500"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-200">
+                    Add missing job requirements to Skills
+                  </span>
+                  Adds the posting&apos;s requirement terms even when they are not found in your
+                  resume. Review the result before exporting.
+                </span>
+              </label>
 
-          <label
-            className={cn(
-              'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
-              addExperienceLines && modelConnected
-                ? 'border-amber-400/25 bg-amber-500/[0.06] text-slate-300'
-                : 'border-white/10 bg-white/[0.025] text-slate-400',
-              (busy || !modelConnected) && 'cursor-not-allowed opacity-60',
-            )}
-          >
-            <input
-              type="checkbox"
-              checked={addExperienceLines}
-              onChange={(event) => setAddExperienceLines(event.target.checked)}
-              disabled={busy || !modelConnected}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-amber-500"
-            />
-            <span>
-              <span className="block font-semibold text-slate-200">
-                Add job-description lines to experience
-              </span>
-              Appends up to 3 new bullets to your most recent role. Existing bullets are never
-              edited. Requires the model backend; review before exporting.
-            </span>
-          </label>
+              <label
+                className={cn(
+                  'flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed transition',
+                  addExperienceLines && modelConnected
+                    ? 'border-amber-400/25 bg-amber-500/[0.06] text-slate-300'
+                    : 'border-white/10 bg-white/[0.025] text-slate-400',
+                  (busy || !modelConnected) && 'cursor-not-allowed opacity-60',
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={addExperienceLines}
+                  onChange={(event) => setAddExperienceLines(event.target.checked)}
+                  disabled={busy || !modelConnected}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-amber-500"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-200">
+                    Add job-description lines to experience
+                  </span>
+                  Appends up to 3 new bullets to your most recent role. Existing bullets are never
+                  edited. Requires the model backend; review before exporting.
+                </span>
+              </label>
+            </>
+          )}
+
+          {resumeOnly && (
+            <div className="rounded-lg border border-white/10 bg-white/[0.025] px-2.5 py-2 text-[10px] leading-relaxed text-slate-400">
+              <span className="font-semibold text-slate-200">No job description needed.</span>{' '}
+              The optimizer studies the current resume, keeps every role and bullet slot, and
+              rewrites existing wording for clearer ATS parsing. It cannot honestly add missing
+              metrics, tools, or achievements.
+            </div>
+          )}
 
           <Button
             variant="optimize"
             className="w-full"
             onClick={handleOptimize}
-            disabled={!jobDescription.trim() || busy}
+            disabled={(!resumeOnly && !jobDescription.trim()) || busy}
             aria-busy={busy}
           >
             {busy ? (
@@ -582,7 +751,9 @@ export default function OptimizeDrawer({
               ? modelConnected
                 ? 'Optimizing with model…'
                 : 'Optimizing…'
-              : 'Optimize & tailor'}
+              : resumeOnly
+                ? 'Optimize resume'
+                : 'Optimize & tailor'}
           </Button>
 
           <p className="flex items-start gap-1.5 text-[10px] leading-relaxed text-slate-500">
@@ -664,9 +835,11 @@ export default function OptimizeDrawer({
             <div className="flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.07] px-3 py-2.5 text-[10.5px] leading-relaxed text-emerald-200">
               <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
               <span>
-                No changes were needed — this resume already surfaces every supported requirement
-                for this posting.{' '}
-                {activeResult.notes[0] ?? 'Download it as-is, or edit any remaining gaps manually.'}
+                {resumeOnly
+                  ? 'No automatic changes were needed — this resume already reads cleanly for ATS. You can still improve it manually or use the job-tailoring mode with a posting.'
+                  : 'No changes were needed — this resume already surfaces every supported requirement for this posting.'}{' '}
+                {activeResult.notes[0] ??
+                  'Download it as-is, or edit any remaining gaps manually.'}
               </span>
             </div>
           )}
@@ -726,7 +899,11 @@ export default function OptimizeDrawer({
 
           <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
             <p className="text-[11.5px] font-semibold text-slate-100">
-              {activeResult.summary.changed ? 'Summary enriched' : 'Summary'}
+              {activeResult.summary.changed
+                ? resumeOnly
+                  ? 'Summary rewritten'
+                  : 'Summary enriched'
+                : 'Summary'}
             </p>
             {activeResult.summary.changed ? (
               <>
@@ -742,7 +919,7 @@ export default function OptimizeDrawer({
                 <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-300">
                   {activeResult.summary.after}
                 </p>
-                {activeResult.summary.addedTerms.length > 0 && (
+                {activeResult.summary.addedTerms?.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1">
                     {activeResult.summary.addedTerms.map((term) => (
                       <span
@@ -793,11 +970,10 @@ export default function OptimizeDrawer({
           )}
 
           <p className="rounded-lg bg-white/[0.025] px-2.5 py-2 text-[10px] leading-relaxed text-slate-500">
-            <strong className="font-semibold text-slate-400">Honest limit:</strong> ATS scoring is
-            a heuristic — vendors weigh requirements differently. This maximizes matches and
-            clean parsing, but no app can guarantee shortlisting or interviews. Skills added from
-            the posting without resume evidence are your responsibility to verify. A high match
-            rate is one input; qualifications, competition, and recruiter judgment decide the rest.
+            <strong className="font-semibold text-slate-400">Honest limit:</strong>{' '}
+            {resumeOnly
+              ? 'ATS scoring is a heuristic, and this pass cannot add missing experience, metrics, tools, or skills. It only rewrites existing wording for clearer parsing and stronger action verbs. Review every rewritten bullet, then download the resume as-is if the wording is accurate.'
+              : 'ATS scoring is a heuristic — vendors weigh requirements differently. This maximizes matches and clean parsing, but no app can guarantee shortlisting or interviews. Skills added from the posting without resume evidence are your responsibility to verify. A high match rate is one input; qualifications, competition, and recruiter judgment decide the rest.'}
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
@@ -807,7 +983,22 @@ export default function OptimizeDrawer({
               className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-400 transition hover:text-white"
             >
               <RotateCcw size={12} />
-              Tailor another job
+              {resumeOnly ? 'Optimize another resume' : 'Tailor another job'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (busy) return
+                setMode(resumeOnly ? 'job' : 'resume')
+                setResult(null)
+                setError('')
+                setNotice('')
+              }}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-indigo-300 transition hover:text-indigo-200 disabled:opacity-40"
+            >
+              <Sparkles size={12} />
+              {resumeOnly ? 'Tailor to a job instead' : 'Optimize without a job'}
             </button>
           </div>
 

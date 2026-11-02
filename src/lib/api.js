@@ -85,13 +85,15 @@ export async function checkAgentBackend({ signal, timeoutMs = HEALTH_TIMEOUT_MS 
 }
 
 /**
- * Sends the resume and job description to the server-side proxy. The server
- * runs the local agent first, optionally calls the configured model, applies
- * only the summary, and always returns a usable result or an HTTP error.
+ * Sends the resume, optional job description, and mode to the server-side
+ * proxy. `mode: 'resume'` improves ATS readability without a posting;
+ * `mode: 'job'` runs the existing job-tailoring flow. The server always
+ * returns a usable result or an HTTP error.
  */
 export async function requestModelTailoring({
+  mode = 'job',
   resume,
-  jobDescription,
+  jobDescription = '',
   templateId,
   includeUnsupportedSkills = false,
   includeExperienceAdditions = false,
@@ -108,11 +110,13 @@ export async function requestModelTailoring({
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        mode,
         resume,
         jobDescription,
         templateId,
-        includeUnsupportedSkills: Boolean(includeUnsupportedSkills),
-        includeExperienceAdditions: Boolean(includeExperienceAdditions),
+        includeUnsupportedSkills: mode === 'job' && Boolean(includeUnsupportedSkills),
+        includeExperienceAdditions:
+          mode === 'job' && Boolean(includeExperienceAdditions),
       }),
       signal: request.signal,
     })
@@ -120,20 +124,21 @@ export async function requestModelTailoring({
     const data = await readJson(response)
     if (!response.ok) {
       throw new Error(
-        data?.error ?? `The tailoring service returned HTTP ${response.status}.`,
+        data?.error ?? `The optimization service returned HTTP ${response.status}.`,
       )
     }
 
+    const resumeMode = data?.mode === 'resume' || mode === 'resume'
     if (
       !data ||
       typeof data !== 'object' ||
       !data.optimizedResume ||
-      !data.plan ||
+      (!resumeMode && !data.plan) ||
       !data.summary ||
       !Array.isArray(data.changes) ||
       !Array.isArray(data.gaps)
     ) {
-      throw new Error('The tailoring service returned an invalid result.')
+      throw new Error('The optimization service returned an invalid result.')
     }
 
     return data

@@ -118,33 +118,39 @@ function validateTailorPayload(body) {
   if (!body.resume || typeof body.resume !== 'object' || Array.isArray(body.resume)) {
     throw httpError(400, 'A resume object is required.')
   }
-  if (typeof body.jobDescription !== 'string') {
-    throw httpError(400, 'A job description string is required.')
-  }
 
-  const jobDescription = body.jobDescription.trim()
-  if (jobDescription.length < 40) {
-    throw httpError(
-      400,
-      'Paste a fuller job description — at least a few requirements and responsibilities.',
-    )
-  }
-  if (jobDescription.length > MAX_JD_CHARS) {
-    throw httpError(
-      413,
-      `The job description is too long. Limit it to ${MAX_JD_CHARS.toLocaleString()} characters.`,
-    )
+  const mode = body.mode === 'resume' ? 'resume' : 'job'
+  let jobDescription = ''
+  if (mode === 'job') {
+    if (typeof body.jobDescription !== 'string') {
+      throw httpError(400, 'A job description string is required.')
+    }
+
+    jobDescription = body.jobDescription.trim()
+    if (jobDescription.length < 40) {
+      throw httpError(
+        400,
+        'Paste a fuller job description — at least a few requirements and responsibilities.',
+      )
+    }
+    if (jobDescription.length > MAX_JD_CHARS) {
+      throw httpError(
+        413,
+        `The job description is too long. Limit it to ${MAX_JD_CHARS.toLocaleString()} characters.`,
+      )
+    }
   }
 
   return {
+    mode,
     resume: body.resume,
     jobDescription,
     templateId:
       typeof body.templateId === 'string' && body.templateId.trim()
         ? body.templateId.trim()
         : 'modern',
-    includeUnsupportedSkills: body.includeUnsupportedSkills === true,
-    includeExperienceAdditions: body.includeExperienceAdditions === true,
+    includeUnsupportedSkills: mode === 'job' && body.includeUnsupportedSkills === true,
+    includeExperienceAdditions: mode === 'job' && body.includeExperienceAdditions === true,
   }
 }
 
@@ -164,6 +170,7 @@ function healthPayload(config) {
       factCheckedRewrites: false,
       unsupportedSkillAdditions: true,
       experienceAdditions: true,
+      resumeOnlyOptimization: true,
       structuredContactFieldsOmitted: true,
       freeTextContactDetailsScrubbed: false,
       authRequired: config.auth.enabled,
@@ -199,10 +206,14 @@ async function handleTailor(req, res, config, cors) {
 
     sendJson(req, res, 200, result, cors)
     console.log(
-      `[api] tailor source=${result.source} model=${result.model ?? '-'} ` +
-        `summary=${result.llm?.summaryChanged ? 'model' : 'local'} ms=${
-          Date.now() - startedAt
-        }`,
+      `[api] tailor mode=${result.mode ?? payload.mode} source=${result.source} model=${
+        result.model ?? '-'
+      } ` +
+        `summary=${result.llm?.summaryChanged ? 'model' : 'local'} ${
+          result.mode === 'resume'
+            ? `bullets=${result.bulletsRewritten ?? 0}`
+            : `experience=${result.llm?.experienceAdditions ?? 0}`
+        } ms=${Date.now() - startedAt}`,
     )
   } catch (error) {
     if (error?.name === 'AbortError' || res.destroyed) return
@@ -218,7 +229,7 @@ async function handleTailor(req, res, config, cors) {
       {
         error:
           status >= 500
-            ? 'The tailoring service failed. The local agent can still run in the browser.'
+            ? 'The optimization service failed. The local agent can still run in the browser.'
             : error.message,
       },
       cors,

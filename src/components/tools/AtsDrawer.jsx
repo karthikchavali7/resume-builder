@@ -214,6 +214,7 @@ export default function AtsDrawer({
   jobDescription,
   onJobDescriptionChange,
   onOpenOptimize,
+  onOpenQuickOptimize,
 }) {
   const analysis = useMemo(
     () => analyzeResume(resume, jobDescription, templateId),
@@ -222,6 +223,9 @@ export default function AtsDrawer({
   const verdict = verdictFor(analysis.score)
   const jdWords = jobDescription.trim() ? jobDescription.trim().split(/\s+/).length : 0
   const hasJob = Boolean(jobDescription.trim())
+  const optimizeAction = hasJob
+    ? onOpenOptimize
+    : onOpenQuickOptimize ?? onOpenOptimize
 
   return (
     <Drawer
@@ -249,7 +253,7 @@ export default function AtsDrawer({
           <p className="mt-1 text-[10.5px] leading-relaxed text-slate-500">
             Shared with the resume agent. ATS analysis stays in this browser; if the optional model
             backend is configured and you run the agent, the server sends the model a copy of the
-            resume with structured contact fields omitted, plus the posting.
+            resume with structured contact fields omitted, plus the posting when provided.
           </p>
         </div>
 
@@ -290,20 +294,23 @@ export default function AtsDrawer({
             </div>
           </div>
 
-          {onOpenOptimize && (
+          {optimizeAction && (
             <button
               type="button"
-              onClick={onOpenOptimize}
+              onClick={optimizeAction}
               className="mt-3 flex w-full items-center justify-between gap-3 rounded-xl border border-indigo-400/35 bg-gradient-to-r from-indigo-500/25 via-violet-500/15 to-transparent px-3 py-2.5 text-left transition hover:border-indigo-300/50 hover:from-indigo-500/35 hover:via-violet-500/25"
             >
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
                   <Zap size={14} />
-                  {hasJob ? 'Optimize & tailor for this job' : 'Open the resume agent'}
+                  {hasJob
+                    ? 'Optimize & tailor for this job'
+                    : 'Optimize resume without a job description'}
                 </span>
                 <span className="mt-0.5 block text-[10.5px] leading-relaxed text-slate-300/80">
-                  Applies supported keywords, reorders the best evidence, and switches to an
-                  ATS-safe layout. Runs locally, with optional server-side model wording.
+                  {hasJob
+                    ? 'Rewrites the summary, applies posting requirements, and can append job-aligned experience lines. Runs locally, with optional server-side model wording.'
+                    : 'Rewrites the existing summary and bullets for ATS readability without changing roles, bullet counts, skills, or facts. Runs locally, with optional server-side model wording.'}
                 </span>
               </span>
               <ArrowRight size={16} className="shrink-0 text-indigo-200" />

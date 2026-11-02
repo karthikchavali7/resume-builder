@@ -521,9 +521,10 @@ export default function ImportDrawer({ open, onClose, templateId, onImport }) {
               </Button>
             </div>
             <p className="text-center text-[9.5px] leading-relaxed text-slate-500">
-              Import & optimize opens the resume agent. Paste the job description there to optimize
-              and tailor; it runs locally, or uses your configured server-side model (with structured
-              contact fields omitted) when available.
+              Import & optimize opens the optimizer. Paste a job description to tailor, or switch
+              to Optimize resume to improve ATS readability without a posting. It runs locally, or
+              uses your configured server-side model (with structured contact fields omitted) when
+              available.
             </p>
           </>
         )}

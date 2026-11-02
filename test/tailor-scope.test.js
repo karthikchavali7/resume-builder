@@ -16,8 +16,11 @@ at scale. Strong communication and mentoring skills are preferred.`
 
 let vite
 let createSampleResume
+let createBlankResume
 let optimizeResumeForJob
+let optimizeResumeForAts
 let applyModelPlan
+let applyResumePlan
 
 before(async () => {
   vite = await createServer({
@@ -25,9 +28,13 @@ before(async () => {
     logLevel: 'silent',
     server: { middlewareMode: true },
   })
-  ;({ createSampleResume } = await vite.ssrLoadModule('/src/data/resume.js'))
-  ;({ optimizeResumeForJob } = await vite.ssrLoadModule('/src/lib/optimize.js'))
-  ;({ applyModelPlan } = await vite.ssrLoadModule('/server/validate.js'))
+  ;({ createSampleResume, createBlankResume } = await vite.ssrLoadModule(
+    '/src/data/resume.js',
+  ))
+  ;({ optimizeResumeForJob, optimizeResumeForAts } = await vite.ssrLoadModule(
+    '/src/lib/optimize.js',
+  ))
+  ;({ applyModelPlan, applyResumePlan } = await vite.ssrLoadModule('/server/validate.js'))
 })
 
 after(async () => {
@@ -249,4 +256,112 @@ test('model summary is applied without independent fact validation', () => {
   assert.deepEqual(applied.resume.experience, original.experience)
   assert.deepEqual(applied.resume.projects, original.projects)
   assert.deepEqual(applied.resume.certifications, original.certifications)
+})
+
+test('resume-only local optimization fills a missing summary without touching other sections', () => {
+  const original = sampleResume()
+  original.summary = ''
+  const snapshot = structuredClone(original)
+  const result = optimizeResumeForAts({ resume: original, templateId: 'modern' })
+
+  assert.equal(result.mode, 'resume')
+  assert.equal(result.templateId, 'modern')
+  assert.equal(result.jobDescription, '')
+  assert.ok(result.optimizedResume.summary.length > 0)
+  assert.ok(result.optimizedResume.summary.includes(original.personal.title))
+  assert.equal(result.summary.changed, true)
+  assert.deepEqual(
+    result.changes.map((change) => change.id),
+    ['summary'],
+  )
+
+  for (const key of Object.keys(snapshot)) {
+    if (key === 'summary') continue
+    assert.deepEqual(result.optimizedResume[key], snapshot[key], `${key} must be unchanged`)
+  }
+})
+
+test('resume-only local optimization leaves an existing summary and bullet counts alone', () => {
+  const original = sampleResume()
+  const snapshot = structuredClone(original)
+  const result = optimizeResumeForAts({ resume: original, templateId: 'modern' })
+
+  assert.equal(result.optimizedResume.summary, snapshot.summary)
+  assert.equal(result.summary.changed, false)
+  assert.equal(result.changes.length, 0)
+  assert.equal(result.bulletsRewritten, 0)
+  assert.deepEqual(result.optimizedResume, snapshot)
+})
+
+test('resume-only local optimization does not invent a summary for an empty resume', () => {
+  const original = createBlankResume()
+  const result = optimizeResumeForAts({ resume: original, templateId: 'modern' })
+
+  assert.equal(result.mode, 'resume')
+  assert.equal(result.optimizedResume.summary, '')
+  assert.equal(result.summary.changed, false)
+  assert.equal(result.changes.length, 0)
+  assert.deepEqual(result.optimizedResume, original)
+})
+
+test('resume-only model plan rewrites existing bullets in place and preserves scope', () => {
+  const original = sampleResume()
+  const baseline = optimizeResumeForAts({ resume: original, templateId: 'modern' })
+  const role = original.experience[0]
+  const before = role.bullets[0]
+  const after = 'Led the same platform work with clearer, stronger wording.'
+  const applied = applyResumePlan({
+    baseline,
+    candidate: {
+      summary: baseline.optimizedResume.summary,
+      bulletRewrites: [
+        { roleId: role.id, index: 0, after },
+        { roleId: role.id, index: 0, after: 'A duplicate rewrite should be ignored.' },
+        { roleId: role.id, index: 999, after: 'Out of range.' },
+        { roleId: 'missing-role', index: 0, after: 'Unknown role.' },
+      ],
+    },
+  })
+
+  assert.equal(applied.summaryChanged, false)
+  assert.equal(applied.bulletsRewritten, 1)
+  assert.deepEqual(applied.bulletChanges, [
+    { roleId: role.id, index: 0, before, after },
+  ])
+  assert.equal(applied.ignoredRewrites, 3)
+  assert.equal(applied.resume.experience[0].bullets.length, role.bullets.length)
+  assert.equal(applied.resume.experience[0].bullets[0], after)
+  assert.deepEqual(applied.resume.experience.slice(1), original.experience.slice(1))
+  assert.deepEqual(applied.resume.projects, original.projects)
+  assert.deepEqual(applied.resume.skills, original.skills)
+  assert.deepEqual(applied.resume.education, original.education)
+  assert.deepEqual(applied.resume.certifications, original.certifications)
+  assert.deepEqual(applied.resume.personal, original.personal)
+})
+
+test('resume-only model plan cannot add roles, bullets, or skills', () => {
+  const original = sampleResume()
+  const baseline = optimizeResumeForAts({ resume: original, templateId: 'modern' })
+  const applied = applyResumePlan({
+    baseline,
+    candidate: {
+      summary: baseline.optimizedResume.summary,
+      experience: [
+        ...baseline.optimizedResume.experience,
+        { id: 'invented-role', role: 'Invented role', bullets: ['Invented bullet'] },
+      ],
+      experienceAdditions: [
+        { roleId: original.experience[0].id, bullets: ['Invented extra bullet'] },
+      ],
+      skills: [{ category: 'Invented', items: 'InventedSkill' }],
+    },
+  })
+
+  assert.equal(applied.bulletsRewritten, 0)
+  assert.deepEqual(applied.resume.experience, baseline.optimizedResume.experience)
+  assert.deepEqual(applied.resume.skills, baseline.optimizedResume.skills)
+  assert.equal(
+    applied.resume.experience.flatMap((role) => role.bullets).length,
+    original.experience.flatMap((role) => role.bullets).length,
+  )
 })

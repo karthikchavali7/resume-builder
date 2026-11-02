@@ -549,6 +549,112 @@ function upgradeSkills(skills, plan, resume, includeUnsupportedSkills = false) {
 }
 
 /**
+ * ATS-only optimization that does not require a job description. The local
+ * pass only fills a missing summary from existing resume evidence; the model
+ * path can also rewrite existing experience bullets without changing their
+ * count or adding facts.
+ */
+export function optimizeResumeForAts({ resume, templateId }) {
+  const before = analyzeResume(resume, '', templateId)
+  const optimizedResume = { ...resume }
+  const originalSummary = String(resume.summary ?? '').trim()
+  let summaryChanged = false
+
+  if (!originalSummary) {
+    const title =
+      normalize(resume.personal?.title) || normalize(resume.experience?.[0]?.role)
+    const skills = []
+    const seen = new Set()
+    for (const group of resume.skills ?? []) {
+      for (const raw of splitItems(group.items)) {
+        const key = raw.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        skills.push(raw)
+      }
+    }
+    const bullets = (resume.experience ?? [])
+      .flatMap((role) => role.bullets ?? [])
+      .map((bullet) => normalize(bullet))
+      .filter(Boolean)
+    const impact = bullets.find((bullet) => /\d/.test(bullet)) ?? bullets[0] ?? ''
+
+    if (title && (skills.length > 0 || bullets.length > 0)) {
+      let summary = skills.length
+        ? `${title} with experience in ${joinList(skills.slice(0, 6))}.`
+        : `${title} with experience delivering software projects.`
+      if (impact && wordCount(summary) + wordCount(impact) <= 75) {
+        summary = `${summary} ${impact}`
+      }
+      if (summary !== originalSummary) {
+        optimizedResume.summary = summary
+        summaryChanged = true
+      }
+    }
+  }
+
+  const after = analyzeResume(optimizedResume, '', templateId)
+  const changes = []
+  if (summaryChanged) {
+    changes.push({
+      id: 'summary',
+      label: 'Summary added',
+      detail: 'Built from your existing title, skills, and experience.',
+    })
+  }
+
+  const notes = [
+    'No job description was used. This pass only improves ATS readability from facts already in your resume.',
+  ]
+  if (!summaryChanged) {
+    notes.push(
+      'The local pass found no safe automatic changes. Connect a model backend to rewrite the existing summary and experience bullets.',
+    )
+  }
+  notes.push(
+    'Existing jobs, bullets, skills, projects, education, certifications, contact details, headline, and template were left untouched.',
+  )
+
+  return {
+    mode: 'resume',
+    optimizedResume,
+    templateId,
+    previousTemplateId: templateId,
+    jobDescription: '',
+    plan: null,
+    before,
+    after,
+    summary: {
+      before: originalSummary,
+      after: String(optimizedResume.summary ?? '').trim(),
+      addedTerms: [],
+      changed: summaryChanged,
+    },
+    changes,
+    notes,
+    bulletsRewritten: 0,
+    bulletChanges: [],
+    skillsAdded: [],
+    unsupportedSkillsAdded: [],
+    gaps: [],
+    gapDetails: [],
+    priorityGaps: [],
+    supportedTotal: 0,
+    matchedSupported: 0,
+    coverage: {
+      matched: 0,
+      total: 0,
+      weighted: 0,
+      backed: 0,
+    },
+    scoreBefore: before.score,
+    scoreAfter: after.score,
+    delta: after.score - before.score,
+    includeExperienceAdditions: false,
+  }
+}
+
+/**
  * Tailor the resume to a job description. By default the local agent uses
  * only evidence already present in the resume. When includeUnsupportedSkills
  * is enabled, missing non-soft job requirements are also added to Skills and
@@ -675,6 +781,7 @@ export function optimizeResumeForJob({
   )
 
   return {
+    mode: 'job',
     optimizedResume,
     templateId,
     previousTemplateId: templateId,

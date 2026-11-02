@@ -2,16 +2,21 @@
 
 A local-first resume builder for software engineers. Import an existing resume, choose a
 template, edit on the left, watch the white A4 preview update live on the right, then export
-a clean PDF. Includes a hybrid ATS checker and one resume agent with two execution paths:
+a clean PDF. Includes a hybrid ATS checker and two optimization modes:
 
-- **Local agent (default)** — deterministic, evidence-bound optimization in the browser.
-  No API key, no server, no upload. An optional checkbox can add missing job requirements
-  to Skills for review.
+- **Optimize resume (no job description)** — improves ATS readability from the current
+  resume alone. It rewrites the existing summary and existing experience bullets in place,
+  keeping the same roles, bullet counts, order, skills, education, certifications, contact
+  details, headline, and template. No facts, metrics, tools, or achievements are added.
+- **Tailor to job** — the existing job-description workflow. It rewrites the summary,
+  updates skills for the posting, can add missing requirements to Skills, and can append up
+  to three job-aligned lines to the most recent experience role.
+- **Local agent (default)** — deterministic, evidence-bound work in the browser. No API key,
+  no server, no upload.
 - **Optional model polish** — if you configure an OpenAI-compatible model in `.env`, the
-  app's small Node backend asks it to tighten the summary and, when you enable it, append
-  up to three job-aligned lines to your most recent experience. The local agent remains the
-  fallback for every failure; model-written text is not independently verified, so review it
-  before exporting.
+  app's small Node backend asks it to write the summary and bullet wording. The local agent
+  remains the fallback for every failure; model-written text is not independently verified,
+  so review it before exporting.
 
 There is no account or database, and the model API key never reaches the browser.
 
@@ -48,19 +53,21 @@ The app chrome is dark; the resume sheet and exported PDF stay white and print-r
 - **ATS resume check** — a local, hybrid weighted audit with a 0–100 score: job keyword
   coverage, title alignment, evidence placement, metrics, readability, contact details,
   standard headings, and template safety.
-- **One resume agent** — paste a posting and click **Optimize & tailor**. It rewrites the
-  summary for the target role and adds or reorders skills. By default it uses evidence that
-  already exists in the resume. With **Add missing job requirements to Skills** enabled (the
-  default), it also adds the posting’s missing requirement terms, clearly flags them as
-  lacking resume evidence, and leaves them for you to review before exporting. With **Add
-  job-description lines to experience** enabled (the default when a model backend is
-  available), the model may append up to three new bullets to your most recent role. Existing
-  jobs, existing bullets, projects, education, certifications, contact details, headline, and
-  the selected template stay unchanged. The result is applied immediately and the agent
-  drawer closes so the tailored sheet is visible in the main preview; use the top-bar
-  **Download PDF** action when you are ready to export. PDF download, an ATS re-check, and
-  one-click undo remain available; a persistent **Undo** button in the top bar restores the
-  previous resume after an optimization or import.
+- **Two optimization modes** — choose **Optimize resume** for a job-description-free ATS
+  pass, or **AI agent** to tailor against a posting. The no-JD mode rewrites the existing
+  summary and existing experience bullets in place without adding roles, bullets, metrics,
+  skills, or facts. The job mode rewrites the summary for the target role and adds or
+  reorders skills. By default it uses evidence that already exists in the resume. With
+  **Add missing job requirements to Skills** enabled (the default), it also adds the
+  posting’s missing requirement terms, clearly flags them as lacking resume evidence, and
+  leaves them for you to review before exporting. With **Add job-description lines to
+  experience** enabled (the default when a model backend is available), the model may append
+  up to three new bullets to your most recent role. Existing jobs, existing bullets, projects,
+  education, certifications, contact details, headline, and the selected template stay
+  unchanged. The result is applied immediately and the drawer closes so the optimized sheet
+  is visible in the main preview; use the top-bar **Download PDF** action when you are ready
+  to export. PDF download, an ATS re-check, and one-click undo remain available; a persistent
+  **Undo** button in the top bar restores the previous resume after an optimization or import.
 - **Source-aware results** — the result card shows **Local agent** or **Model-polished**,
   along with any fallback notice. You always know which path produced the result.
 - **Zoom controls** for the preview (50%–125%).
@@ -117,9 +124,9 @@ The model connection is server-side. The browser never receives the key.
    npm run dev
    ```
 
-5. Open http://localhost:5173, click **AI agent**, and check that the drawer says
-   **Model configured**. If it says **Local agent**, the backend is offline or not
-   configured.
+5. Open http://localhost:5173, click **AI agent** or **Optimize**, and check that the
+   drawer says **Model configured**. If it says **Local agent** or **Local ATS pass**, the
+   backend is offline or not configured.
 
 The Vite dev server proxies `/api` to `http://127.0.0.1:8787`. The proxy target is
 hardcoded in `vite.config.js`; if you change `PORT` in `.env`, update the proxy target too.
@@ -248,9 +255,34 @@ The server retries once on `429`, `500`, `502`, `503`, or `504`. It does not ret
 so an unavailable provider fails over to the local agent promptly. Model errors are
 sanitized, and the configured key is redacted if a provider echoes it.
 
-## The resume agent
+## Resume optimization
 
-### Using it
+There are two separate entry points in the top bar:
+
+- **Optimize** — improve ATS readability without a job description.
+- **AI agent** — tailor the resume to a pasted posting.
+
+Both open the same drawer, where you can switch between **Optimize resume** and **Tailor to
+job** at any time.
+
+### Optimize resume (no job description)
+
+1. Click **Optimize** in the top bar.
+2. Click **Optimize resume**. No posting is required.
+3. The optimizer rewrites the existing summary and, when the model backend is configured,
+   existing experience bullets in place. It keeps the same roles, bullet counts, bullet
+   order, skills, education, certifications, contact details, headline, and template.
+4. The result is applied immediately; the drawer closes so you can review the optimized
+   resume in the editor and preview. Review the rewritten bullets before exporting.
+5. Use **Undo** in the top bar, the result card, or the toast to restore the previous resume.
+
+The no-JD pass may improve action verbs, remove weak phrasing such as “Responsible for”,
+tighten long bullets, and improve the summary. It cannot add missing metrics, tools,
+employers, projects, skills, or achievements. If the model is unavailable, the local pass
+can only fill a missing summary; existing summaries and bullets are left untouched and the
+app tells you no safe local changes were found.
+
+### Tailor to a job description
 
 1. Click **AI agent** in the top bar.
 2. Paste the full job description — title, required qualifications, preferred skills, and
@@ -273,7 +305,7 @@ The drawer checks `GET /api/health` when it opens. If the backend is offline or 
 configured, it runs the local agent directly in the browser and never sends the resume to
 the server.
 
-### What the local agent changes
+### What the job-mode local agent changes
 
 - **Summary** — rewrites it using only supported terms, and only where a summary mention
   improves ATS placement. It never invents a claim.
@@ -291,7 +323,7 @@ agent.
 
 This local pass always runs first, including when a model is configured.
 
-### What the model may rewrite
+### What the job-mode model may rewrite
 
 When a model backend is configured, the model is allowed to improve the **summary** and,
 when **Add job-description lines to experience** is enabled, append up to three new bullets
@@ -306,6 +338,20 @@ The summary and appended experience lines are applied directly. There is no inde
 fact validation of model-written text, so review the result before exporting. When the
 posting’s top unmatched target terms are still missing from experience, the server appends
 one deterministic line naming them so the option remains useful even if the model declines.
+
+### What the no-JD model may rewrite
+
+The no-JD model prompt receives only the current resume and its local ATS warnings. It may
+return a rewritten **summary** and a list of **existing experience bullets** identified by
+role ID and index. The server accepts only in-range bullets on existing roles; it keeps the
+role count, bullet count, and order fixed. The model is instructed not to add facts, numbers,
+tools, skills, projects, employers, dates, achievements, or scope, and it cannot change any
+other section or the template. Model-written text is not independently fact-checked, so
+review every rewrite before exporting.
+
+The no-JD result is rejected if the projected ATS score drops below the local baseline. If
+the model returns no usable summary or bullet changes, the local result is returned with a
+fallback notice.
 
 ### Model scope
 
@@ -350,6 +396,7 @@ Reports whether a model is configured. It never returns the API key.
     "factCheckedRewrites": false,
     "unsupportedSkillAdditions": true,
     "experienceAdditions": true,
+    "resumeOnlyOptimization": true,
     "structuredContactFieldsOmitted": true,
     "freeTextContactDetailsScrubbed": false
   }
@@ -363,6 +410,7 @@ and the app stays on the local path.
 
 ```json
 {
+  "mode": "job",
   "resume": { "...": "resume object" },
   "jobDescription": "full posting text",
   "templateId": "modern",
@@ -371,6 +419,11 @@ and the app stays on the local path.
 }
 ```
 
+Set `mode` to `"job"` (default) for the job-tailoring workflow. Set it to `"resume"` for the
+no-JD optimizer; in that mode `jobDescription` is optional and ignored, and the response
+rewrites only the summary and existing experience bullets. The
+`includeUnsupportedSkills` and `includeExperienceAdditions` flags are ignored in resume mode.
+
 Set `includeUnsupportedSkills` to `false` (or omit it) to keep skills evidence-bound;
 `true` adds unmatched non-soft job requirements to Skills and flags them in the result.
 Set `includeExperienceAdditions` to `true` to allow the model backend to append up to three
@@ -378,12 +431,15 @@ new lines to the most recent role. Existing bullets are always preserved.
 
 The response is the full local optimizer result plus:
 
+- `mode`: `"job"` or `"resume"`
 - `source`: `"local"` or `"llm"`
 - `model`: model name when the model path was used, otherwise `null`
 - `fallbackReason`: a safe explanation when model use was attempted and failed
 - `warnings`: scope or ignored-change warnings
 - `experienceAdded`: new experience bullets appended to the most recent role
-- `llm`: attempt metadata such as whether the model summary or experience additions were applied
+- `bulletsRewritten` and `bulletChanges`: existing bullets rewritten in place in resume mode
+- `llm`: attempt metadata such as whether the model summary, experience additions, or bullet
+  rewrites were applied
 
 Model failures still return HTTP 200 with `source: "local"`, because the job was completed
 locally. Invalid request bodies return 4xx. Optional Basic auth and an in-memory per-IP rate
@@ -392,10 +448,11 @@ limit are available; see the deployment section.
 ## How the ATS score works
 
 Open **ATS check** in the top bar. Analysis runs locally and updates as you edit. The ATS
-check itself never sends anything. Paste a job description (shared with the resume agent) to
-activate the job-specific groups. If you then run the agent with a model backend configured,
-the browser sends the full resume and posting to your server, and the server sends the model
-a copy with structured contact fields omitted.
+check itself never sends anything. Paste a job description to activate the job-specific
+groups, or leave it blank to see the resume-only score. If you run **Optimize** or **AI
+agent** with a model backend configured, the browser sends the full resume (and the posting
+for job mode) to your server, and the server sends the model a copy with structured contact
+fields omitted.
 
 The score is a weighted sum of eight groups:
 
@@ -465,15 +522,17 @@ inspect the exported PDF.
 - **Import and ATS check.** Uploaded files are read locally with `pdfjs-dist` (PDF) and
   `mammoth` (DOCX); the file never leaves the device. Import, ATS analysis, and the local
   agent run in the browser.
-- **If a model is configured.** The browser sends the full resume and posting to the app's
-  server. The server then sends the configured provider a copy with the **structured contact
-  fields omitted**: name, email, phone, location, and personal links. It still includes
-  companies, roles, dates, bullets, skills, education, certifications, and the job
-  description as context. Only the summary and, when enabled, append-only additions to the
-  most recent role’s experience may be changed in the result; existing bullets are
-  immutable. Free-text contact details typed into the summary or a bullet are **not**
-  automatically scrubbed, so remove them from body text if that matters. The provider's
-  retention and training policies apply to that request.
+- **If a model is configured.** The browser sends the full resume and, in job mode, the
+  posting to the app's server. The server then sends the configured provider a copy with the
+  **structured contact fields omitted**: name, email, phone, location, and personal links.
+  It still includes companies, roles, dates, bullets, skills, education, certifications, and
+  the job description as context when one was provided. In resume-only mode, only the
+  summary and existing experience bullets may be rewritten in place; the role count, bullet
+  count, and order cannot change. In job mode, only the summary and, when enabled,
+  append-only additions to the most recent role’s experience may be changed; existing
+  bullets are immutable. Free-text contact details typed into the summary or a bullet are
+  **not** automatically scrubbed, so remove them from body text if that matters. The
+  provider's retention and training policies apply to that request.
 - **No database.** The server does not store the resume or posting. It logs only high-level
   request metadata such as source, model name, rewrite counts, and timing.
 - **Key handling.** `LLM_API_KEY` is read by the server from `.env` and is never included in
@@ -505,7 +564,10 @@ inspect the exported PDF.
   unless your own resume contains real Java evidence, the local agent shows Java as a gap
   when the option is off.
 - **No guarantee that a model is correct.** Model output is prompt-constrained but not
-  independently verified, so review it. The local agent is the fallback.
+  independently verified, so review it. The local agent is the fallback. In resume-only
+  mode the model may rewrite existing bullets, but the app rejects added or removed roles
+  and bullets and never takes skills, projects, education, certifications, contact details,
+  headline, or template from the model.
 - **No shortlisting guarantee.** ATS matching here is a heuristic. A high score is one
   input; qualifications, competition, and recruiter judgment decide the rest.
 
@@ -557,8 +619,8 @@ src/
     preview/                   A4 sheet, templates, zoom toolbar, shared helpers
     tools/
       ImportDrawer.jsx         Upload/paste, parsed review, template chooser, import actions
-      AtsDrawer.jsx            ATS report UI, keyword chips, agent CTA
-      OptimizeDrawer.jsx       Agent UI, backend status, source badges, undo, PDF
+      AtsDrawer.jsx            ATS report UI, keyword chips, optimize CTAs
+      OptimizeDrawer.jsx       No-JD/job modes, backend status, source badges, undo, PDF
   data/resume.js               Sample data, blank data, section metadata
   lib/
     accents.js                 Accent palette
@@ -567,7 +629,7 @@ src/
     exportPdf.js               Direct, selectable-text A4 PDF generation with jsPDF
     importResume.js            Local PDF/DOCX/TXT/MD extraction and conservative parser
     jd.js                      Keyword taxonomy, JD extraction, evidence mapping
-    optimize.js                Local agent engine: summary/skills tailoring and re-score
+    optimize.js                Local optimizer: job tailoring, resume-only ATS pass, re-score
     tailor.js                  Deterministic skill validation and merge
     storage.js                 localStorage load/save + normalization
     templates.js               Template registry + ATS-safe flags

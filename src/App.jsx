@@ -27,11 +27,17 @@ export default function App() {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM)
   const [saveStatus, setSaveStatus] = useState('saved')
   const [activeTool, setActiveTool] = useState(null)
+  const [optimizeMode, setOptimizeMode] = useState('job')
   const [toast, setToast] = useState(null)
   const [snapshot, setSnapshot] = useState(null)
   const previewScrollRef = useRef(null)
 
   const { resume, templateId, accent, jobDescription } = state
+
+  const openOptimize = (mode = 'job') => {
+    setOptimizeMode(mode)
+    setActiveTool('optimize')
+  }
 
   const update = (updater) =>
     setState((current) => ({
@@ -88,9 +94,14 @@ export default function App() {
       resume: importedResume,
       templateId: importedTemplate,
     }))
-    setActiveTool(next === 'optimize' ? 'optimize' : null)
+    if (next === 'optimize') openOptimize('job')
+    else setActiveTool(null)
     setToast({
-      message: `Imported ${sourceName} · ${next === 'optimize' ? 'paste a job description to optimize' : 'review the parsed details'}`,
+      message: `Imported ${sourceName} · ${
+        next === 'optimize'
+          ? 'paste a job description to tailor, or switch to Optimize resume'
+          : 'review the parsed details'
+      }`,
       undo: true,
     })
   }
@@ -124,7 +135,7 @@ export default function App() {
     setActiveTool(null)
     scrollPreviewToTop()
     setToast({
-      message: 'PDF downloaded. The tailored resume is shown in the editor and preview.',
+      message: 'PDF downloaded. The optimized resume is shown in the editor and preview.',
       undo: true,
     })
   }
@@ -132,19 +143,31 @@ export default function App() {
   const applyOptimized = (optimization) => {
     if (!optimization?.optimizedResume) return
 
-    // Tailoring is intentionally limited to summary, skills, and append-only
-    // experience lines. Merge them onto the current resume so even an
-    // unexpected server/model result cannot alter existing jobs, bullets,
-    // projects, certifications, or layout.
+    const resumeOnly = optimization.mode === 'resume'
     const optimized = optimization.optimizedResume
     const currentExperience = resume.experience ?? []
     const optimizedExperience = optimized.experience ?? []
+
+    // Job tailoring is append-only and limited to summary, skills, and new
+    // experience lines. Resume-only optimization may rewrite existing bullets,
+    // but only when the role IDs and bullet counts/order match exactly. Merge
+    // onto the current resume so an unexpected result cannot alter other data.
     const experience = currentExperience.map((role) => {
       const nextRole = optimizedExperience.find((entry) => entry.id === role.id)
       if (!nextRole || !Array.isArray(nextRole.bullets)) return role
 
       const currentBullets = role.bullets ?? []
       const nextBullets = nextRole.bullets
+      if (resumeOnly) {
+        if (nextBullets.length !== currentBullets.length) return role
+        return {
+          ...role,
+          bullets: nextBullets.map((bullet, index) =>
+            typeof bullet === 'string' && bullet.trim() ? bullet : currentBullets[index],
+          ),
+        }
+      }
+
       const samePrefix =
         nextBullets.length >= currentBullets.length &&
         currentBullets.every(
@@ -164,7 +187,8 @@ export default function App() {
       ...resume,
       summary:
         typeof optimized.summary === 'string' ? optimized.summary : resume.summary,
-      skills: Array.isArray(optimized.skills) ? optimized.skills : resume.skills,
+      skills:
+        !resumeOnly && Array.isArray(optimized.skills) ? optimized.skills : resume.skills,
       experience,
     }
 
@@ -175,22 +199,33 @@ export default function App() {
       templateId,
     }))
 
-    // Close the agent panel as soon as the resume is tailored so the result is
+    // Close the agent panel as soon as the resume is optimized so the result is
     // visible in the main editor/preview. Downloading is a separate action from
     // the top bar.
     setActiveTool(null)
     scrollPreviewToTop()
 
-    const gapCount = optimization.gaps.length
+    const gapCount = optimization.gaps?.length ?? 0
     const priorityCount = optimization.priorityGaps?.length ?? 0
     const priorityNote =
       priorityCount > 0 && priorityCount < gapCount ? ` (${priorityCount} priority)` : ''
-    const gapNote = gapCount
-      ? ` · ${gapCount} gap${gapCount === 1 ? '' : 's'} left${priorityNote}`
-      : ''
+    const gapNote =
+      !resumeOnly && gapCount
+        ? ` · ${gapCount} gap${gapCount === 1 ? '' : 's'} left${priorityNote}`
+        : ''
     const sourceNote = optimization.source === 'llm' ? ' · model-polished' : ''
+    const bulletsNote =
+      resumeOnly && optimization.bulletsRewritten > 0
+        ? ` · ${optimization.bulletsRewritten} bullet${
+            optimization.bulletsRewritten === 1 ? '' : 's'
+          } rewritten`
+        : ''
     setToast({
-      message: `Resume tailored${sourceNote} · projected ATS ${optimization.scoreAfter}/100${gapNote} · shown in the editor and preview`,
+      message: `${
+        resumeOnly ? 'Resume optimized' : 'Resume tailored'
+      }${sourceNote}${bulletsNote} · projected ATS ${
+        optimization.scoreAfter
+      }/100${gapNote} · shown in the editor and preview`,
       undo: true,
     })
   }
@@ -236,7 +271,8 @@ export default function App() {
         onExport={handleExport}
         onOpenAts={() => setActiveTool('ats')}
         onOpenImport={() => setActiveTool('import')}
-        onOpenOptimize={() => setActiveTool('optimize')}
+        onOpenOptimize={() => openOptimize('job')}
+        onOpenQuickOptimize={() => openOptimize('resume')}
         canUndo={Boolean(snapshot)}
         onUndo={handleUndo}
       />
@@ -284,7 +320,8 @@ export default function App() {
         templateId={templateId}
         jobDescription={jobDescription}
         onJobDescriptionChange={handleJobDescriptionChange}
-        onOpenOptimize={() => setActiveTool('optimize')}
+        onOpenOptimize={() => openOptimize('job')}
+        onOpenQuickOptimize={() => openOptimize('resume')}
       />
 
       <OptimizeDrawer
@@ -300,6 +337,7 @@ export default function App() {
         canUndo={Boolean(snapshot)}
         onViewAts={() => setActiveTool('ats')}
         onDownload={handleAgentDownload}
+        initialMode={optimizeMode}
       />
 
       {toast && (

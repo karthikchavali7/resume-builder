@@ -2,6 +2,7 @@ const normalize = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
 
 const MAX_EXPERIENCE_ADDITIONS = 3
 const MAX_BULLET_CHARS = 280
+const MAX_REWRITE_CHARS = 420
 
 /**
  * Applies the model's summary directly. Fact-checking is intentionally disabled
@@ -104,5 +105,87 @@ export function applyModelPlan({ baseline, candidate }) {
     warnings,
     ignoredRewrites,
     ignoredExperienceAdditions,
+  }
+}
+
+/**
+ * Applies the resume-only optimization plan. Existing experience bullets may
+ * be rewritten in place, but the number of roles and bullets cannot change.
+ * The model is untrusted structurally: out-of-range indexes, unknown roles,
+ * empty strings, and duplicate rewrites are ignored.
+ */
+export function applyResumePlan({ baseline, candidate }) {
+  const resume = structuredClone(baseline.optimizedResume)
+  const warnings = []
+  let summaryChanged = false
+  const bulletChanges = []
+  const seen = new Set()
+  let ignoredRewrites = 0
+
+  if (typeof candidate?.summary === 'string') {
+    const nextSummary = candidate.summary.trim()
+    if (nextSummary) {
+      summaryChanged = normalize(nextSummary) !== normalize(resume.summary)
+      resume.summary = nextSummary
+    }
+  }
+
+  const rewrites = Array.isArray(candidate?.bulletRewrites) ? candidate.bulletRewrites : []
+  for (const rewrite of rewrites) {
+    if (!rewrite || typeof rewrite !== 'object') {
+      ignoredRewrites += 1
+      continue
+    }
+    const role = (resume.experience ?? []).find((entry) => entry.id === rewrite.roleId)
+    const index = Number(rewrite.index)
+    if (!role || !Number.isInteger(index) || index < 0) {
+      ignoredRewrites += 1
+      continue
+    }
+    const key = `${role.id}:${index}`
+    if (seen.has(key) || !Array.isArray(role.bullets) || index >= role.bullets.length) {
+      ignoredRewrites += 1
+      continue
+    }
+    if (typeof rewrite.after !== 'string') {
+      ignoredRewrites += 1
+      continue
+    }
+    const after = normalize(rewrite.after)
+    if (!after || after.length > MAX_REWRITE_CHARS) {
+      ignoredRewrites += 1
+      continue
+    }
+    const before = String(role.bullets[index] ?? '')
+    if (!normalize(before)) {
+      ignoredRewrites += 1
+      continue
+    }
+    if (normalize(before) === after) continue
+    seen.add(key)
+    role.bullets[index] = after
+    bulletChanges.push({
+      roleId: role.id,
+      index,
+      before,
+      after,
+    })
+  }
+
+  if (ignoredRewrites > 0) {
+    warnings.push(
+      `${ignoredRewrites} invalid or out-of-range bullet rewrite${
+        ignoredRewrites === 1 ? ' was' : 's were'
+      } ignored.`,
+    )
+  }
+
+  return {
+    resume,
+    summaryChanged,
+    bulletChanges,
+    bulletsRewritten: bulletChanges.length,
+    ignoredRewrites,
+    warnings,
   }
 }
