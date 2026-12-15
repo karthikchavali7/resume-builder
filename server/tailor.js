@@ -35,66 +35,6 @@ function localResult(
   }
 }
 
-function formatTermList(terms) {
-  if (terms.length <= 1) return terms[0] ?? ''
-  if (terms.length === 2) return `${terms[0]} and ${terms[1]}`
-  return `${terms.slice(0, -1).join(', ')}, and ${terms.at(-1)}`
-}
-
-/**
- * The model often refuses to name target tools that are missing from the
- * original experience. When the user explicitly enables experience additions,
- * guarantee that the highest-priority unmatched target terms appear in at
- * least one appended line. This is additive only; existing bullets are never
- * edited, and the model's first two additions are kept.
- */
-function ensureTargetExperienceLine({ baseline, applied }) {
-  if (!baseline.includeExperienceAdditions) return applied
-
-  const role = applied.resume.experience?.[0]
-  if (!role) return applied
-
-  const experienceText = (baseline.optimizedResume.experience ?? [])
-    .flatMap((entry) => entry.bullets ?? [])
-    .join(' ')
-  const targetTerms = (baseline.plan?.keywords ?? [])
-    .filter(
-      (entry) =>
-        !entry.soft &&
-        !termInText(entry.term, experienceText) &&
-        !(Array.isArray(entry.foundIn) && entry.foundIn.includes('experience')),
-    )
-    .slice(0, 3)
-    .map((entry) => entry.term)
-  if (targetTerms.length === 0) return applied
-
-  const additionsText = applied.addedExperienceBullets.join(' ')
-  const present = targetTerms.filter((term) => termInText(term, additionsText))
-  if (present.length >= Math.min(2, targetTerms.length)) return applied
-
-  const missing = targetTerms.filter((term) => !present.includes(term))
-  if (missing.length === 0) return applied
-
-  const line = `Delivered production work aligned with ${formatTermList(
-    missing,
-  )} requirements.`
-  if ((role.bullets ?? []).some((bullet) => normalize(bullet) === normalize(line))) {
-    return applied
-  }
-
-  // Keep the strongest model additions and stay within the three-line cap.
-  while (applied.addedExperienceBullets.length >= 3) {
-    applied.addedExperienceBullets.pop()
-    role.bullets = (role.bullets ?? []).slice(0, -1)
-  }
-
-  role.bullets = [...(role.bullets ?? []), line]
-  applied.addedExperienceBullets.push(line)
-  applied.experienceChanged = true
-  applied.fallbackExperienceAdded = true
-  return applied
-}
-
 async function optimizeResumeOnly({ resume, templateId, config, signal }) {
   let baseline
   try {
@@ -326,7 +266,6 @@ export async function tailorResume({
   let applied
   try {
     applied = applyModelPlan({ baseline, originalResume: resume, candidate })
-    applied = ensureTargetExperienceLine({ baseline, applied })
   } catch (error) {
     return localResult(baseline, {
       attempted: true,
@@ -371,7 +310,10 @@ export async function tailorResume({
   const summaryBefore = String(resume.summary ?? '').trim()
   const summaryAfter = String(updatedResume.summary ?? '').trim()
   const finalSummaryChanged = normalize(summaryBefore) !== normalize(summaryAfter)
-  const modelSummaryChanged = applied.summaryChanged
+  // applied.summaryChanged compares with the local baseline summary; the model
+  // can "change" that back to the user's own text. Only claim a model-polished
+  // summary when the final text differs from what the user had.
+  const modelSummaryChanged = applied.summaryChanged && finalSummaryChanged
 
   const summaryAddedTerms = baseline.plan.keywords
     .filter(
@@ -447,11 +389,6 @@ export async function tailorResume({
       'New experience lines were appended without independent verification. Review them before exporting; existing bullets were not edited.',
     )
   }
-  if (applied.fallbackExperienceAdded) {
-    notes.push(
-      'One appended line was generated directly from the posting’s highest-priority unmatched requirements so those terms appear in experience.',
-    )
-  }
   notes.push(
     applied.experienceChanged
       ? 'The summary and new experience lines were model-edited. Skills were updated locally for this posting; existing bullets, projects, education, certifications, headline, contact fields, and template were left untouched.'
@@ -499,7 +436,6 @@ export async function tailorResume({
       rewritesRejected: 0,
       summaryChanged: modelSummaryChanged,
       experienceAdditions: applied.addedExperienceBullets.length,
-      fallbackExperienceLine: applied.fallbackExperienceAdded === true,
     },
   }
 }

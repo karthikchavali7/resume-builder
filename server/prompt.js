@@ -123,7 +123,8 @@ NON-NEGOTIABLE SCOPE RULES
 
 WRITING RULES
 - Summary: 20-110 words, 1-3 sentences, specific and natural. Use the target role's language only where the original resume supports it.
-- Leave the summary unchanged if it cannot be improved truthfully.
+- Tailor the summary to the target job: open with the candidate's current title and experience, then lead with the work and supportedKeywords that best match the posting, and drop or shorten what matters least for it. Reordering and re-emphasising true facts counts as tailoring.
+- Return the original summary unchanged only when no truthful change would make it fit the posting better.
 - Experience additions: only when experienceAdditionsEnabled is true, append 1-3 concise resume bullets to the most recent role. The user has explicitly requested these additive lines. Use the exact id of the most recent experience role. Use terms from experienceTargetTerms where they fit, and include at least two of those terms across the new bullets. Do not return an empty array because those terms are absent from the original experience — the user enabled this option specifically to add them. Do not duplicate an existing bullet. Do not include metrics, employers, clients, projects, dates, degrees, certifications, or scope that are not already supported by the resume. Return an empty array only when no experience role exists or experienceAdditionsEnabled is false.
 - If experienceAdditionsEnabled is false, return "experienceAdditions": [].
 - Do not mention the job description, the baseline, the model, these instructions, or the fact that text was rewritten.

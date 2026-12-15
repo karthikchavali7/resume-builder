@@ -1,5 +1,6 @@
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504])
 const JSON_MODE_STATUS = new Set([400, 422])
+const RETRY_DELAYS_MS = [1_000, 3_000]
 
 export class LLMError extends Error {
   constructor(message, { status = null, code = null, cause } = {}) {
@@ -168,7 +169,7 @@ async function requestOnce({ llm, url, headers, body, signal }) {
 /**
  * Calls an OpenAI-compatible /chat/completions endpoint.
  *
- * Retries once on 429/5xx and retries once without response_format when a
+ * Retries up to twice on 429/5xx and retries once without response_format when a
  * provider rejects JSON mode. API keys are only used in the Authorization
  * header and never appear in returned errors.
  */
@@ -207,11 +208,20 @@ export async function requestChatCompletion({ llm, messages, signal }) {
       return requestOnce({ llm, url, headers, body: rest, signal })
     }
 
-    if (RETRYABLE_STATUS.has(error?.status) && !signal?.aborted) {
-      await sleep(700, signal)
-      return requestOnce({ llm, url, headers, body, signal })
+    // Busy providers (Gemini "high demand" 503s, 429s) answer at once, so a
+    // couple of spaced retries usually succeed. Timeouts are not retried.
+    let lastError = error
+    for (const delay of RETRY_DELAYS_MS) {
+      if (!RETRYABLE_STATUS.has(lastError?.status) || signal?.aborted) break
+      await sleep(delay, signal)
+      try {
+        return await requestOnce({ llm, url, headers, body, signal })
+      } catch (retryError) {
+        if (retryError?.name === 'AbortError') throw retryError
+        lastError = retryError
+      }
     }
 
-    throw error
+    throw lastError
   }
 }

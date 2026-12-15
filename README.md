@@ -257,7 +257,8 @@ curl https://generativelanguage.googleapis.com/v1beta/openai/models \
 Use the exact model ID in `LLM_MODEL`. Keep the key in `.env`/the shell environment; never put
 it in a `VITE_` variable or any browser-side file.
 
-The server retries once on `429`, `500`, `502`, `503`, or `504`. It does not retry a timeout,
+The server retries up to twice (after 1 s, then 3 s) on `429`, `500`, `502`, `503`, or `504`,
+which rides out a provider's short "high demand" spells. It does not retry a timeout,
 so an unavailable provider fails over to the local agent promptly. Model errors are
 sanitized, and the configured key is redacted if a provider echoes it.
 
@@ -341,9 +342,8 @@ as context. The local analysis uses the full posting you provide; the model prom
 the first 16,000 characters and marks the rest truncated.
 
 The summary and appended experience lines are applied directly. There is no independent
-fact validation of model-written text, so review the result before exporting. When the
-posting’s top unmatched target terms are still missing from experience, the server appends
-one deterministic line naming them so the option remains useful even if the model declines.
+fact validation of model-written text, so review the result before exporting. Only the
+model writes the appended lines; the server does not add template filler of its own.
 
 ### What the no-JD model may rewrite
 
