@@ -199,6 +199,9 @@ const CERT_LEVEL_RE =
 const ISSUER_RE =
   /\b(inc|llc|ltd|corp|corporation|company|technologies|technology|solutions|systems|labs|group|consulting|agency|studio|partners|holdings|ventures|institute|university|college|academy|foundation|association|society|services|networks|security|cloud)\b/i
 
+const KNOWN_ISSUER_RE =
+  /^(?:anthropic|openai|aws|amazon(?: web services)?|microsoft|google(?: cloud)?|oracle|cisco|comptia|ibm|meta|salesforce|hashicorp|cncf|linux foundation|isc2|\(isc\)2|isaca|pmi|red hat|vmware|databricks|snowflake|mongodb|docker|atlassian|scrum\.org|scrum alliance|axelos|udemy|coursera|edx|udacity|linkedin(?: learning)?|nptel|infosys(?: springboard)?|great learning|simplilearn|hackerrank|freecodecamp|datacamp|tableau|sap|servicenow|kubernetes|github|gitlab|nvidia|deeplearning\.ai)$/i
+
 function cleanLine(value) {
   return String(value ?? '')
     .replace(/\u00a0/g, ' ')
@@ -223,6 +226,33 @@ function isBullet(value) {
 
 function stripBullet(value) {
   return cleanLine(String(value ?? '').replace(BULLET_RE, '').replace(/^\s*[–—]\s+/, ''))
+}
+
+// PDF text comes out one visual line at a time, so a long bullet, skill list or
+// tech stack that wrapped arrives as two lines. Rejoin a line with the one
+// before it when it continues mid-sentence: it starts lowercase, is not a
+// bullet, and the line before ran long without ending a sentence.
+const WRAP_MIN_CHARS = 45
+
+function joinWrappedLines(lines) {
+  const out = []
+  for (const raw of lines) {
+    const line = cleanLine(raw)
+    const previous = out[out.length - 1]
+    if (
+      line &&
+      previous &&
+      !isBullet(raw) &&
+      /^[a-z(]/.test(line) &&
+      stripBullet(previous).length >= WRAP_MIN_CHARS &&
+      !/[.!?:]$/.test(previous)
+    ) {
+      out[out.length - 1] = `${previous} ${line}`
+      continue
+    }
+    out.push(line)
+  }
+  return out
 }
 
 function wordCount(value) {
@@ -696,11 +726,19 @@ function findLocationInText(value) {
     .split(',')
     .map((part) => stripFieldLabels(part))
     .filter(Boolean)
-  for (let index = 0; index < commaParts.length - 1; index += 1) {
-    for (let width = 2; width <= 3 && index + width <= commaParts.length; width += 1) {
+  // Prefer the shortest window, so "Google, Mountain View, CA" yields
+  // "Mountain View, CA" and leaves the company alone.
+  for (let width = 2; width <= 3; width += 1) {
+    for (let index = 0; index + width <= commaParts.length; index += 1) {
       const candidate = commaParts.slice(index, index + width).join(', ')
       if (isLocation(candidate)) return candidate
     }
+  }
+  // "Engineer, Infosys, Hyderabad": a known city on its own after the company.
+  for (const segment of segments) {
+    const parts = segment.split(',').map((part) => cleanLine(part)).filter(Boolean)
+    const last = parts[parts.length - 1]
+    if (parts.length > 1 && last && SINGLE_LOCATIONS.has(normalizeHeading(last))) return last
   }
   return ''
 }
@@ -976,7 +1014,7 @@ function parseSkills(lines) {
     group.items = current.join(', ')
   }
 
-  for (const raw of lines) {
+  for (const raw of joinWrappedLines(lines)) {
     let line = stripBullet(raw)
     if (!line) continue
     if (HEADING_LOOKUP.get(normalizeHeading(line)) === 'skills') continue
@@ -1196,11 +1234,25 @@ function parseProjectBlock(lines) {
       continue
     }
 
-    const url = looksLikeTechList(line) ? '' : findUrl(line)
+    // A bare "Node.js"-style token can look like a domain, so only trust a URL
+    // in a tech-list-shaped line when it is unmistakably a link.
+    const explicitUrl = /(?:https?:\/\/|www\.|github\.com\/|gitlab\.com\/|linkedin\.com\/)/i.test(line)
+    const url = explicitUrl || !looksLikeTechList(line) ? findUrl(line) : ''
     if (url) {
       if (!project.link) project.link = url
-      const withoutUrl = cleanLine(line.replace(url, ''))
-      if (withoutUrl && !project.name) project.name = withoutUrl
+      const withoutUrl = cleanLine(
+        line
+          .replace(new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/?`, 'i'), '')
+          .replace(/^[\s|,;:–—-]+|[\s|,;:–—-]+$/g, ''),
+      )
+      if (withoutUrl && !project.name) {
+        const parts = splitHeaderParts(withoutUrl)
+        project.name = parts[0] ?? withoutUrl
+        for (const part of parts.slice(1)) {
+          if (looksLikeTechList(part)) project.tech = project.tech ? `${project.tech}, ${part}` : part
+          else leftover.push(part)
+        }
+      }
       continue
     }
 
@@ -1244,7 +1296,7 @@ function parseProjects(lines) {
     current = []
   }
 
-  for (const raw of lines) {
+  for (const raw of joinWrappedLines(lines)) {
     const line = cleanLine(raw)
     if (!line) continue
     if (isBullet(line)) {
@@ -1280,20 +1332,33 @@ function parseCertifications(lines) {
     if (!line) continue
     if (HEADING_LOOKUP.get(normalizeHeading(line)) === 'certifications') continue
 
-    const yearMatch = line.match(/\b(19|20)\d{2}\b/)
-    const year = yearMatch ? yearMatch[0] : ''
-    if (year) {
-      line = cleanLine(
-        line
-          .replace(year, '')
-          .replace(/^[|,;:\s]+|[|,;:\s]+$/g, ''),
-      )
+    const trimSeparators = (value) =>
+      cleanLine(value.replace(/^[|,;:\s]+|[|,;:\s]+$/g, ''))
+
+    // A date in brackets, "(Nov 2026, valid to Nov 2027)" or "(2023)", is
+    // removed whole so the name is not left with "(Nov ,)" or "()".
+    let year = ''
+    const datedGroup = line.match(/\s*\(([^()]*\b(?:19|20)\d{2}\b[^()]*)\)/)
+    if (datedGroup) {
+      year = datedGroup[1].match(/\b(?:19|20)\d{2}\b/)[0]
+      line = trimSeparators(line.replace(datedGroup[0], ' '))
+    } else {
+      const yearMatch = line.match(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?((?:19|20)\d{2})\b/i)
+      if (yearMatch) {
+        year = yearMatch[1]
+        line = trimSeparators(line.replace(yearMatch[0], ' '))
+      }
     }
 
     const url = findUrl(line)
     if (url) {
-      line = cleanLine(line.replace(url, '').replace(/^[|,;:\s]+|[|,;:\s]+$/g, ''))
+      line = trimSeparators(line.replace(url, ''))
     }
+
+    // "| Verify on Credly" or "Credential ID ..." is a pointer, not an issuer.
+    line = trimSeparators(
+      line.replace(/\s*[|·—–-]?\s*(?:verify(?:\s+on\s+[\w .]+)?|credential\s+id\b[^|]*|license\s+(?:no\.?|number)\b[^|]*)\s*$/i, ''),
+    )
 
     let name = line
     let issuer = ''
@@ -1307,7 +1372,7 @@ function parseCertifications(lines) {
       const looksLikeIssuer = (value) => {
         const text = cleanLine(value)
         if (!text || isLevelPart(text)) return false
-        if (ISSUER_RE.test(text)) return true
+        if (ISSUER_RE.test(text) || KNOWN_ISSUER_RE.test(text)) return true
         return (
           /^[A-Z0-9][A-Z0-9&.' -]{1,18}$/.test(text) &&
           /[A-Z]/.test(text) &&
@@ -1365,7 +1430,7 @@ function extractContact(lines) {
     if (!/\d/.test(line) || email && line.includes(email)) {
       if (!/\d/.test(line)) continue
     }
-    const match = line.match(/(?:\+?\d[\d\s().-]{5,}\d)/)
+    const match = line.match(/(?:\+?\(?\d[\d\s().-]{5,}\d)/)
     if (!match) continue
     const digits = match[0].replace(/\D/g, '')
     if (digits.length >= 7 && digits.length <= 15 && !/\b(?:19|20)\d{2}\b/.test(match[0])) {
@@ -1963,8 +2028,16 @@ export function parseResumeText(rawText) {
   )
   const contact = extractContact(preamble)
   const earlyContact = extractContact(text.split('\n').slice(0, 24))
+  // The early-lines fallback can reach into Projects, where a repository link
+  // ("github.com/user/repo") is not the person's profile. Only borrow a
+  // profile-shaped link from there.
+  const isProfileLink = (value) => !/^(?:[^/]+)\/[^/]+\/[^/]+/.test(value)
   for (const key of ['email', 'phone', 'linkedin', 'github', 'location']) {
-    if (!contact[key] && earlyContact[key]) contact[key] = earlyContact[key]
+    if (contact[key] || !earlyContact[key]) continue
+    if ((key === 'github' || key === 'linkedin') && !isProfileLink(earlyContact[key])) {
+      if (!(key === 'linkedin' && /linkedin\.com\/in\/[^/]+$/i.test(earlyContact[key]))) continue
+    }
+    contact[key] = earlyContact[key]
   }
   const identity = extractNameAndTitle(preamble, contact)
   const isContactLine = (value) => {

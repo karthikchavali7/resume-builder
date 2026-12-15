@@ -13,6 +13,14 @@ import { downloadResumePdf } from './lib/exportPdf'
 import { loadState, saveState } from './lib/storage'
 
 const DEFAULT_ZOOM = 0.85
+const A4_WIDTH_PX = 794
+
+// On a phone the A4 sheet at 85% is wider than the screen; start zoomed to fit.
+function initialZoom() {
+  if (typeof window === 'undefined') return DEFAULT_ZOOM
+  const fit = Math.floor(((window.innerWidth - 40) / A4_WIDTH_PX) * 20) / 20
+  return Math.min(DEFAULT_ZOOM, Math.max(0.35, fit))
+}
 
 export default function App() {
   const [state, setState] = useState(
@@ -24,7 +32,7 @@ export default function App() {
         jobDescription: '',
       },
   )
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM)
+  const [zoom, setZoom] = useState(initialZoom)
   const [saveStatus, setSaveStatus] = useState('saved')
   const [activeTool, setActiveTool] = useState(null)
   const [optimizeMode, setOptimizeMode] = useState('job')
@@ -79,12 +87,16 @@ export default function App() {
 
   const handleLoadSample = () => {
     if (!window.confirm('Replace the current resume with the sample resume?')) return
+    setSnapshot({ resume, templateId, source: 'sample' })
     setState((current) => ({ ...current, resume: createSampleResume() }))
+    setToast({ message: 'Sample resume loaded', undo: true })
   }
 
   const handleClear = () => {
-    if (!window.confirm('Clear all resume content? This cannot be undone.')) return
+    if (!window.confirm('Clear all resume content? You can undo this right after.')) return
+    setSnapshot({ resume, templateId, source: 'clear' })
     setState((current) => ({ ...current, resume: createBlankResume() }))
+    setToast({ message: 'Resume cleared', undo: true })
   }
 
   const handleImport = ({ resume: importedResume, templateId: importedTemplate, next, sourceName }) => {
@@ -254,7 +266,9 @@ export default function App() {
       message:
         previous.source === 'import'
           ? 'Reverted imported resume'
-          : 'Previous resume restored',
+          : previous.source === 'clear'
+            ? 'Cleared resume restored'
+            : 'Previous resume restored',
     })
   }
 

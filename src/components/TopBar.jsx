@@ -104,7 +104,7 @@ export default function TopBar({
             size="sm"
             onClick={onUndo}
             aria-label="Undo the last resume change"
-            title="Restore the resume from before the last optimization or import"
+            title="Restore the resume from before the last import, optimization, sample or clear"
           >
             <Undo2 size={14} />
             <span className="hidden sm:inline">Undo</span>

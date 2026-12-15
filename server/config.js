@@ -82,6 +82,14 @@ export function readConfig(env = process.env) {
     rateLimit: {
       enabled: rateLimitEnabled,
       max: Math.round(clamp(toNumber(env.RATE_LIMIT_MAX, 20), 1, 1_000)),
+      // Header a trusted proxy sets to the visitor's IP. Leave empty unless
+      // the app runs behind such a proxy, or clients could forge it.
+      // Render sets RENDER=true and its edge always sends True-Client-IP.
+      ipHeader: /^[a-z0-9-]{1,64}$/i.test(toText(env.CLIENT_IP_HEADER))
+        ? toText(env.CLIENT_IP_HEADER).toLowerCase()
+        : toBoolean(env.RENDER, false)
+          ? 'true-client-ip'
+          : '',
       windowMs: Math.round(
         clamp(toNumber(env.RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000), 1_000, 86_400_000),
       ),

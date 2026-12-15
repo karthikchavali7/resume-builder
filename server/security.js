@@ -49,23 +49,41 @@ export function sendAuthChallenge(res) {
   res.end('Authentication required.')
 }
 
-function clientKey(req) {
-  const forwarded = String(req.headers['x-forwarded-for'] ?? '')
-    .split(',')[0]
-    .trim()
-  return forwarded || req.socket?.remoteAddress || 'unknown'
+/**
+ * Works out which client a request comes from. The first X-Forwarded-For
+ * entry is written by the client, so trusting it would let anyone dodge the
+ * limit by sending a new fake IP each time. Instead:
+ * - with `ipHeader` set (CLIENT_IP_HEADER, e.g. "true-client-ip" on Render,
+ *   whose edge overwrites it), use that header;
+ * - otherwise use the TCP peer address.
+ */
+export function clientKey(req, ipHeader = '') {
+  if (ipHeader) {
+    const value = String(req.headers[ipHeader.toLowerCase()] ?? '')
+      .split(',')[0]
+      .trim()
+    if (value) return value
+    // The proxy did not send the header: the last X-Forwarded-For hop is the
+    // one the nearest proxy added, which a client cannot forge.
+    const hops = String(req.headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .map((hop) => hop.trim())
+      .filter(Boolean)
+    if (hops.length) return hops[hops.length - 1]
+  }
+  return req.socket?.remoteAddress || 'unknown'
 }
 
 /**
  * Simple in-memory sliding-window limiter. It is intentionally small and
  * resets on restart; use edge-level protection for a larger public deployment.
  */
-export function createRateLimiter({ max = 20, windowMs = 10 * 60 * 1000 } = {}) {
+export function createRateLimiter({ max = 20, windowMs = 10 * 60 * 1000, ipHeader = '' } = {}) {
   const buckets = new Map()
 
   return function checkRateLimit(req) {
     const now = Date.now()
-    const key = clientKey(req)
+    const key = clientKey(req, ipHeader)
     const timestamps = (buckets.get(key) ?? []).filter(
       (timestamp) => now - timestamp < windowMs,
     )

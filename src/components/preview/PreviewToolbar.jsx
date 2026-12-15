@@ -2,7 +2,7 @@ import { Minus, Plus } from 'lucide-react'
 import { IconButton } from '../ui'
 import { TEMPLATES } from '../../lib/templates'
 
-const MIN_ZOOM = 0.5
+const MIN_ZOOM = 0.35
 const MAX_ZOOM = 1.25
 const DEFAULT_ZOOM = 0.85
 

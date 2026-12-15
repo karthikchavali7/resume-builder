@@ -22,5 +22,7 @@ services:
         value: "120000"
       - key: RATE_LIMIT_ENABLED
         value: "1"
+      - key: CLIENT_IP_HEADER
+        value: true-client-ip
       - key: LLM_API_KEY
         sync: false

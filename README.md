@@ -1,5 +1,10 @@
 # Resume Builder — Engineer Edition
 
+**Live demo:** https://resume-builder-zx1u.onrender.com (free hosting, so the first visit after a
+quiet spell can take about 30 seconds to wake up)
+
+![Resume Builder: form editor on the left, live A4 preview on the right](docs/screenshot.png)
+
 A local-first resume builder for software engineers. Import an existing resume, choose a
 template, edit on the left, watch the white A4 preview update live on the right, then export
 a clean PDF. Includes a hybrid ATS checker and two optimization modes:
@@ -195,6 +200,7 @@ shell environment win. The browser never reads this file.
 | `RATE_LIMIT_ENABLED` | auth-based | Set to `1` to rate limit tailoring even when Basic auth is disabled. |
 | `RATE_LIMIT_MAX` | `20` | Tailoring requests allowed per IP per window when rate limiting is enabled. |
 | `RATE_LIMIT_WINDOW_MS` | `600000` | Rate-limit window in milliseconds. |
+| `CLIENT_IP_HEADER` | empty (`true-client-ip` on Render) | Header a trusted proxy sets to the visitor's IP, used as the rate-limit key. Leave empty when the server faces the internet directly: clients could forge it. The client-supplied first `X-Forwarded-For` entry is never trusted. |
 
 Examples:
 
@@ -658,6 +664,7 @@ training/                      Experimental ResumeAtlas role classifier (not use
   text need OCR and are not supported; export a DOCX or paste the text instead.
 - Long resumes flow onto additional A4 pages in the preview and in the downloaded PDF.
   The Modern sidebar is designed around a one-page resume.
-- Use **Sample** to restore the demo resume and **Clear** to start from a blank page.
+- Use **Sample** to restore the demo resume and **Clear** to start from a blank page. Both can be
+  undone with the top-bar **Undo** button.
 - The optional model backend is an OpenAI-compatible HTTP client, not a provider SDK. Any
   compatible gateway should work; provider-specific auth headers may need a gateway.

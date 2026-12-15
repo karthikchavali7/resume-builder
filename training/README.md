@@ -1,7 +1,8 @@
 # ResumeAtlas role-classifier baseline
 
 This folder contains a small, reproducible **software/IT role classifier** trained on
-[ResumeAtlas](https://huggingface.co/datasets/ahmedheakl/resume-atlas).
+[ResumeAtlas](https://huggingface.co/datasets/ahmedheakl/resume-atlas)
+([paper on arXiv](https://arxiv.org/abs/2406.18125)).
 
 It is an auxiliary classifier. It does **not** train the resume optimizer/tailor, and it
 cannot generate or rewrite resume content. ResumeAtlas only has `(Category, Text)` labels.
